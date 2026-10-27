@@ -62,6 +62,13 @@ const FACTORIES: readonly AdapterFactory[] = [
 ];
 /** DOM churn is coalesced before the page is probed again for a video. */
 const PROBE_DELAY_MS = 500;
+/**
+ * Players finish wiring up (caption button, player response) well after the
+ * <video> element and its media events exist, so a probe that found nothing
+ * is repeated a few times at growing intervals before giving up until the
+ * next DOM or media change.
+ */
+const PROBE_RETRY_LADDER_MS = [1500, 4000, 10000];
 
 let state: VideoState = {
   status: 'idle',
@@ -215,8 +222,9 @@ export async function watch(): Promise<void> {
     if (location.href !== probedHref) onNavigate();
     else scheduleProbe();
   };
-  document.addEventListener('loadedmetadata', onMediaLoad, true);
-  document.addEventListener('emptied', onMediaLoad, true);
+  for (const type of ['loadedmetadata', 'emptied', 'canplay', 'play', 'playing']) {
+    document.addEventListener(type, onMediaLoad, true);
+  }
   document.addEventListener('yt-navigate-finish', onNavigate);
   const observer = new MutationObserver((records) => {
     for (const record of records) {
@@ -240,6 +248,11 @@ export async function watch(): Promise<void> {
   });
 
   await probe();
+  for (const delay of PROBE_RETRY_LADDER_MS) {
+    setTimeout(() => {
+      if (!adapter && !getState().available) void probe();
+    }, delay);
+  }
 }
 
 /**

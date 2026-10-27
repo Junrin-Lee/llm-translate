@@ -70,12 +70,16 @@ function captionText(): string {
     .trim();
 }
 
+/** The page needs one hook and one message channel, however many adapters probing creates. */
+let sharedBridge: HookBridge | null = null;
+
 export function createYoutubeAdapter(
   video: HTMLVideoElement,
   deps: YoutubeDeps = {},
 ): SiteAdapter | null {
   if (!document.getElementById('movie_player')) return null;
-  const bridge = deps.bridge ?? createHookBridge();
+  sharedBridge ??= createHookBridge();
+  const bridge = deps.bridge ?? sharedBridge;
   const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
   const captureTimeoutMs = deps.captureTimeoutMs ?? CAPTURE_TIMEOUT_MS;
 
