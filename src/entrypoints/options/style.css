@@ -194,6 +194,18 @@ body {
 }
 
 /* Cards */
+.presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.presets__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .cards {
   display: flex;
   flex-direction: column;

@@ -3,6 +3,7 @@ import { useT } from '@/i18n/useI18n';
 import { isCleartextRemote } from '@/llm/base-url';
 import type { LlmProvider, Protocol } from '@/llm/types';
 import { runRpc } from '@/messaging/port-client';
+import { presetForProvider } from '@/storage/presets';
 
 interface Props {
   provider: LlmProvider;
@@ -86,6 +87,9 @@ export function ProviderCard({ provider, inUseCount, onPatch, onDelete }: Props)
         />
         {isCleartextRemote(provider.baseUrl) && (
           <span className="field__hint field__hint--warn">{t('baseUrlCleartextWarning')}</span>
+        )}
+        {presetForProvider(provider) && (
+          <span className="field__hint">{t('presetIndexTranslateHint')}</span>
         )}
       </label>
 

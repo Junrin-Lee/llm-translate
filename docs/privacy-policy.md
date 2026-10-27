@@ -56,6 +56,12 @@ Because you choose the endpoint, the text you translate is subject to the privac
 policy of **your chosen provider** (for example OpenAI or Anthropic). Please
 review that provider's policy to understand how they handle the content you send.
 
+The settings page offers an **Index-Translate** preset that fills in bilibili's
+free public API (`https://index-translate.bilibili.com/v1`). It is only applied
+when you click it; nothing is configured on install. If you choose it, the text
+you translate is sent to bilibili and is subject to bilibili's terms and privacy
+policy. The service needs no API key and comes with no availability guarantee.
+
 If you enter a Base URL that uses plain `http://` to a host other than your own
 machine, the API key and the text travel unencrypted; the settings page warns you
 when it sees one.

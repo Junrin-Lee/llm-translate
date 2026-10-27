@@ -43,6 +43,11 @@ LLM Translate 是一个提供划词翻译、全文翻译、截屏翻译与文本
 由于端点由你选择,你翻译的文本将受**你所选服务商**(例如 OpenAI 或 Anthropic)的隐私政策
 约束。请查阅该服务商的政策,了解他们如何处理你发送的内容。
 
+设置页提供一个 **Index-Translate** 预设,用于填入 bilibili 的免费公开 API
+(`https://index-translate.bilibili.com/v1`)。它只在你点击时才生效,安装时不会配置任何
+东西。如果你选择它,你翻译的文本会发送给 bilibili,并受 bilibili 的条款和隐私政策约束。
+该服务无需 API Key,也不保证可用性。
+
 如果你填写的 Base URL 是指向本机以外主机的明文 `http://` 地址,API Key 和文本都会未加密
 传输;设置页发现这种地址时会给出警告。
 

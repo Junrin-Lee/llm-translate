@@ -14,6 +14,7 @@ const ENTRIES: Array<{ key: PromptKind; labelKey: MessageKey; hintKey: MessageKe
   { key: 'selectionSearch', labelKey: 'promptSearchLabel', hintKey: 'promptSearchHint' },
   { key: 'pageBatch', labelKey: 'promptBatchLabel', hintKey: 'promptBatchHint' },
   { key: 'imageText', labelKey: 'promptImageLabel', hintKey: 'promptImageHint' },
+  { key: 'videoBatch', labelKey: 'promptVideoLabel', hintKey: 'promptVideoHint' },
 ];
 
 export function PromptsPanel({ prompts, onChange }: Props) {

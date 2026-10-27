@@ -4,6 +4,7 @@ import { setUiLanguage } from '@/i18n';
 import type { MessageKey } from '@/i18n/messages';
 import { useT } from '@/i18n/useI18n';
 import type { LlmProvider, ModelProfile } from '@/llm/types';
+import { applyPreset, PROVIDER_PRESETS, type ProviderPreset } from '@/storage/presets';
 import {
   countMergeableProviders,
   type GeneralSettings,
@@ -77,6 +78,8 @@ export function App() {
   };
 
   const addProvider = () => mutate((s) => ({ ...s, providers: [...s.providers, newProvider()] }));
+
+  const addPreset = (preset: ProviderPreset) => mutate((s) => applyPreset(s, preset));
 
   const patchProvider = (id: string, patch: Partial<LlmProvider>) =>
     mutate((s) => ({
@@ -185,6 +188,7 @@ export function App() {
                 <button type="button" className="btn btn--primary" onClick={addProvider}>
                   {t('providersAddFirst')}
                 </button>
+                <PresetRow onPick={addPreset} />
               </div>
             ) : (
               <>
@@ -192,6 +196,7 @@ export function App() {
                   count={countMergeableProviders(providers)}
                   onMerge={mergeProviders}
                 />
+                <PresetRow onPick={addPreset} />
                 <div className="cards">
                   {providers.map((provider) => (
                     <ProviderCard
@@ -265,5 +270,31 @@ export function App() {
         </div>
       </div>
     </main>
+  );
+}
+
+/**
+ * One button per preset. A preset only fills in a provider and a model when
+ * clicked; nothing is pre-configured on install (ADR-0008).
+ */
+function PresetRow({ onPick }: { onPick: (preset: ProviderPreset) => void }) {
+  const t = useT();
+  return (
+    <div className="presets">
+      <span className="field__label">{t('providersPresets')}</span>
+      <div className="presets__row">
+        {PROVIDER_PRESETS.map((preset) => (
+          <button
+            type="button"
+            key={preset.id}
+            className="btn btn--ghost"
+            onClick={() => onPick(preset)}
+          >
+            {preset.name}
+          </button>
+        ))}
+      </div>
+      <span className="field__hint">{t('presetIndexTranslateHint')}</span>
+    </div>
   );
 }

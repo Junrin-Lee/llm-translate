@@ -95,6 +95,22 @@ export function DefaultsPanel({ models, defaults, onChange }: Props) {
             ))}
           </select>
         </label>
+
+        <label className="field">
+          <span className="field__label">{t('routingVideo')}</span>
+          <select
+            className="field__input"
+            value={defaults.video ?? ''}
+            onChange={(e) => onChange({ ...defaults, video: e.target.value || undefined })}
+          >
+            <option value="">{t('routingUseGlobal')}</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {name(m)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
     </div>
   );

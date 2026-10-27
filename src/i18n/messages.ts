@@ -20,6 +20,9 @@ const EN = {
   providerInUseHint: '{count} models use this provider. Delete or move them first.',
   mergeBannerText: '{count} providers duplicate another one exactly. Merge them into one?',
   mergeBannerAction: 'Merge duplicates',
+  providersPresets: 'Presets',
+  presetIndexTranslateHint:
+    'Index-Translate is a free public API run by bilibili: no API key, no uptime guarantee, and the text you translate is sent to bilibili.',
 
   // Models
   modelsAdd: 'Add model',
@@ -68,6 +71,7 @@ const EN = {
   routingPage: 'Page translation',
   routingImage: 'Screenshot translation',
   routingSearch: 'Selection search',
+  routingVideo: 'Video subtitles',
   routingUseGlobal: 'Use global default',
   routingUseSelection: 'Same as selection translation',
 
@@ -101,6 +105,8 @@ const EN = {
   promptImageLabel: 'Screenshot translation',
   promptImageHint:
     'Vision prompt — the image is attached to the message; only {{targetLang}} is interpolated.',
+  promptVideoLabel: 'Video subtitles',
+  promptVideoHint: 'Batched subtitle cues — the prompt must keep every @@n@@ marker.',
   promptCustom: 'Custom',
   promptVars: 'Variables: {{text}}, {{targetLang}}',
   promptVarsImage: 'Variables: {{targetLang}}',
@@ -214,6 +220,9 @@ const ZH: Record<MessageKey, string> = {
   providerInUseHint: '还有 {count} 条模型配置在用这个接入点,请先删除或改绑。',
   mergeBannerText: '有 {count} 个接入点与其他条目完全重复,合并成一个?',
   mergeBannerAction: '合并重复项',
+  providersPresets: '预设',
+  presetIndexTranslateHint:
+    'Index-Translate 是 bilibili 运营的免费公开 API:无需 API Key,不保证可用性,你翻译的文本会发送给 bilibili。',
 
   modelsAdd: '添加模型',
   modelsEmptyTitle: '还没有模型',
@@ -259,6 +268,7 @@ const ZH: Record<MessageKey, string> = {
   routingPage: '全文翻译',
   routingImage: '截屏翻译',
   routingSearch: '划词搜索',
+  routingVideo: '视频字幕',
   routingUseGlobal: '使用全局默认',
   routingUseSelection: '与划词翻译相同',
 
@@ -289,6 +299,8 @@ const ZH: Record<MessageKey, string> = {
   promptBatchHint: '整页分批翻译——提示词必须保留每个 @@n@@ 标记。',
   promptImageLabel: '截屏翻译',
   promptImageHint: '视觉提示词 —— 图片随消息附带,仅支持 {{targetLang}} 变量。',
+  promptVideoLabel: '视频字幕',
+  promptVideoHint: '字幕分批翻译——提示词必须保留每个 @@n@@ 标记。',
   promptCustom: '自定义',
   promptVars: '变量:{{text}}、{{targetLang}}',
   promptVarsImage: '变量:{{targetLang}}',
