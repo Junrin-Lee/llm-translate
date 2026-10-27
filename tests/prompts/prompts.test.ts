@@ -77,6 +77,26 @@ describe('renderPrompt overrides & versioning', () => {
   });
 });
 
+describe('renderPrompt videoBatch', () => {
+  it('keeps the @@n@@ marker contract shared with pageBatch and targets the language', () => {
+    const rendered = renderPrompt('videoBatch', { text: '@@0@@ Hello', targetLang: 'zh-CN' });
+    expect(rendered.system).toContain('@@n@@');
+    expect(rendered.system).toContain('zh-CN');
+    expect(rendered.user).toBe('@@0@@ Hello');
+    expect(rendered.version).toBe('v1');
+  });
+
+  it('lets a videoBatch override replace the system prompt and change the version', () => {
+    const rendered = renderPrompt(
+      'videoBatch',
+      { text: '@@0@@ Hello', targetLang: 'ja' },
+      { videoBatch: 'Subtitle into {{targetLang}}' },
+    );
+    expect(rendered.system).toBe('Subtitle into ja');
+    expect(rendered.version).toMatch(/^custom:/);
+  });
+});
+
 describe('renderPrompt imageText', () => {
   it('interpolates targetLang into both system and user templates', () => {
     const rendered = renderPrompt('imageText', { text: '', targetLang: 'zh-CN' });

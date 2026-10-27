@@ -151,6 +151,7 @@ export function normalizeSettings(parsed: unknown): AppSettings {
     'selectionSearch',
     'pageBatch',
     'imageText',
+    'videoBatch',
   ] as const) {
     if (typeof promptsRaw[key] === 'string') prompts[key] = promptsRaw[key] as string;
   }

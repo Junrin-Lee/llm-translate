@@ -205,6 +205,29 @@ describe('import/export', () => {
     expect(restored.prompts).toEqual({ selectionSearch: 'custom search' });
   });
 
+  it('keeps the video model override and its videoBatch prompt through a round-trip', async () => {
+    const s: AppSettings = {
+      ...settings(['m1', 'm2'], { global: 'm1', video: 'm2' }),
+      prompts: { videoBatch: 'custom video' },
+    };
+    await importSettings(exportSettings(s, true));
+    const restored = await getSettings();
+    expect(restored.defaults.video).toBe('m2');
+    expect(restored.prompts).toEqual({ videoBatch: 'custom video' });
+  });
+
+  it('loads a v2 settings file written before the video feature existed', async () => {
+    const s = settings(['m1'], { global: 'm1' });
+    const legacy = JSON.parse(exportSettings(s, true));
+    delete legacy.defaults.video;
+    delete legacy.prompts.videoBatch;
+    await importSettings(JSON.stringify(legacy));
+    const restored = await getSettings();
+    expect(restored.defaults.global).toBe('m1');
+    expect(restored.defaults.video).toBeUndefined();
+    expect(restored.prompts.videoBatch).toBeUndefined();
+  });
+
   it('drops a selection search toggle that is not a boolean', async () => {
     const base = settings(['m1'], { global: 'm1' });
     const bad = { ...base, general: { ...base.general, selectionSearch: 'yes' } };

@@ -6,7 +6,7 @@ export type PageMode = 'bilingual' | 'replace';
 export type UiLang = 'auto' | 'en' | 'zh';
 
 /** Features that route to a Model Profile. */
-export type TranslateFeature = 'selection' | 'page' | 'image' | 'search';
+export type TranslateFeature = 'selection' | 'page' | 'image' | 'search' | 'video';
 
 /** Every routable feature, in one place so nothing gets forgotten again. */
 export const TRANSLATE_FEATURES = [
@@ -14,6 +14,7 @@ export const TRANSLATE_FEATURES = [
   'page',
   'image',
   'search',
+  'video',
 ] as const satisfies readonly TranslateFeature[];
 
 /** A feature that falls back to another feature's override before the global default. */
@@ -47,6 +48,7 @@ export interface PromptOverrides {
   selectionSearch?: string;
   pageBatch?: string;
   imageText?: string;
+  videoBatch?: string;
 }
 
 /** Which saved Model Profile each feature resolves to; features fall back to global. */
@@ -57,6 +59,8 @@ export interface ProfileDefaults {
   image?: string;
   /** Unset falls back to the selection override, then global. */
   search?: string;
+  /** Video Subtitle Translation (ADR-0008); unset falls back to global. */
+  video?: string;
 }
 
 export interface AppSettings {

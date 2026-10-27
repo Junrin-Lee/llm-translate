@@ -3,7 +3,8 @@ export type PromptKind =
   | 'selectionText'
   | 'selectionSearch'
   | 'pageBatch'
-  | 'imageText';
+  | 'imageText'
+  | 'videoBatch';
 
 export interface PromptTemplate {
   system: string;
@@ -51,5 +52,14 @@ export const DEFAULT_TEMPLATES: Record<PromptKind, PromptTemplate> = {
       'breaks between separate blocks. Output only the translation — do not transcribe the ' +
       'source text, do not add commentary.',
     user: 'Translate the text in this image into {{targetLang}}.',
+  },
+  videoBatch: {
+    system:
+      'Translate each numbered video subtitle cue into {{targetLang}}. Preserve every @@n@@ ' +
+      'marker exactly and keep the original order. Do not merge, split, drop, or renumber cues, ' +
+      'and do not add commentary. Cues are consecutive lines of speech: keep names and terms ' +
+      'consistent across cues, and keep each translation short enough to read in the time the ' +
+      'cue is on screen. Output only the translated cues, each preceded by its @@n@@ marker.',
+    user: '{{text}}',
   },
 };

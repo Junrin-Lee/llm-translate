@@ -94,6 +94,19 @@ describe('resolveProfileFrom', () => {
     expect(resolveProfileFrom(settings(), 'search')?.id).toBe('g');
   });
 
+  it('prefers the video feature override over the global default', () => {
+    const s = settings({ defaults: { global: 'g', video: 'i' } });
+    expect(resolveProfileFrom(s, 'video')?.id).toBe('i');
+  });
+
+  it('falls back from video straight to the global default, never through selection or page', () => {
+    const s = settings({
+      models: [model('g', 'p1'), model('sel', 'p1'), model('pg', 'p1')],
+      defaults: { global: 'g', selection: 'sel', page: 'pg' },
+    });
+    expect(resolveProfileFrom(s, 'video')?.id).toBe('g');
+  });
+
   it('never routes other features through the selection override', () => {
     const s = settings({
       models: [model('g', 'p1'), model('sel', 'p1')],
@@ -123,16 +136,25 @@ describe('joinProfile', () => {
 describe('pruneDefaults', () => {
   it('keeps every feature override that still points at a live model', () => {
     const models = [model('g', 'p1'), model('i', 'p1')];
-    expect(pruneDefaults({ global: 'g', selection: 'i', page: 'i', image: 'i' }, models)).toEqual({
+    expect(
+      pruneDefaults({ global: 'g', selection: 'i', page: 'i', image: 'i', video: 'i' }, models),
+    ).toEqual({
       global: 'g',
       selection: 'i',
       page: 'i',
       image: 'i',
+      video: 'i',
     });
   });
 
   it('drops the image override when its model is gone', () => {
     expect(pruneDefaults({ global: 'g', image: 'gone' }, [model('g', 'p1')])).toEqual({
+      global: 'g',
+    });
+  });
+
+  it('drops the video override when its model is gone', () => {
+    expect(pruneDefaults({ global: 'g', video: 'gone' }, [model('g', 'p1')])).toEqual({
       global: 'g',
     });
   });
