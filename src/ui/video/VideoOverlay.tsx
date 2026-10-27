@@ -21,11 +21,15 @@ export function VideoOverlay() {
   }
   if (!state.rect) return null;
 
+  // Cues sit where players put their own: a small fraction of the video's
+  // height above the bottom edge. Computed here because a percentage
+  // padding on a fixed element resolves against the viewport width.
   const style = {
     left: `${state.rect.left}px`,
     top: `${state.rect.top}px`,
     width: `${state.rect.width}px`,
     height: `${state.rect.height}px`,
+    paddingBottom: `${Math.round(state.rect.height * 0.04)}px`,
   };
 
   return (
