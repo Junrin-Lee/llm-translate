@@ -188,3 +188,22 @@ v1(到 v0.3.0 为止)把连接、模型和参数装在一条扁平的 `ProviderP
 
 - **一期 —— 已交付**:可注入页面上,在页面的冻结截图上拖拽框选区域,译文以译文卡片原地流式输出;受限页面(内置 PDF 阅读器、浏览器内部页面)自动降级为一个扩展页,该页同时接受粘贴/拖入/选择的图片;入口为 popup 与右键菜单;通过既有功能级覆盖链(划词/全文/图片)解析 Provider,未设置则跟随全局默认 Provider,要求模型支持图片输入(非视觉模型报错会深链到路由设置);`ChatRequest` 与两个协议 adapter 均已支持多模态;首次使用有一次性隐私提示;截屏翻译一期不做缓存。
 - **二期 —— 尚未实现**:右键图片元素直接翻译(`srcUrl` 路线 —— 跨域获取、懒加载占位图);独立快捷键。
+
+## 14. 视频字幕翻译
+
+2026-10-27 对齐;完整取舍与否决项见 ADR-0008。三个站点适配器在同一个版本里一起交付。
+
+**范围**:翻译页面已有的字幕轨(原生 `<video><track>`、YouTube 字幕、bilibili CC),译文叠加在原字幕下方。不做语音识别 —— Index-Echo-S2TT 是本地 GPU 流水线,没有托管 API,且只支持中文源语言,不在范围内。Index-Translate 的文本模型通过普通 `openai` 协议 provider 接入;唯一和 bilibili 相关的代码是一个表单预设。
+
+| 任务 | 内容 | 验收 |
+|---|---|---|
+| V1 Schema + 路由 | `TranslateFeature` 加 `video`;`ProfileDefaults.video?` 回落 `global`;`PromptOverrides.videoBatch`;`resolveProfileFrom`、`pruneDefaults`、导入导出及其测试覆盖新功能 | 单测绿;没有 `video` 字段的 v2 设置文件照常加载 |
+| V2 设置页 | DefaultsPanel 多一行"视频字幕";PromptsPanel 多 `videoBatch` 编辑器;Provider 表单多"Index-Translate (bilibili 公开 API)"预设,预填协议 / Base URL / 模型名,标注第三方免费服务、无 SLA;en + zh-CN i18n;隐私政策补一句 | 预设只填表单,绝不自行添加 provider |
+| V3 适配器接口 + 通用 `<track>` | `src/video/adapter.ts`:`detect(): TrackInfo \| null`(语言、是否能拿整条轨道)、`loadTrack(): Cue[]`、降级路径用的 `observeCues(cb)`、`mount(overlay)`;通用适配器从 `<track>` 元素读 WebVTT(同源与 `crossorigin` 两种情况) | 带 `<track>` 的 Playwright fixture 页能显示 mock LLM 翻出的字幕 |
+| V4 编排器 + 叠加层 | 从播放位置往后约 3 分钟滚动预翻;约 20 条一批编号送入,带上一批末尾作上下文;跳进度重置窗口;`TranslationCache` 按字幕文本缓存;叠加层跟随 `pageMode`(双语 / 替换);某批失败只显示原字幕并把开关置为错误态,不弹 toast | 回拖进度不产生新请求;mock 返回 500 时出现错误态 |
+| V5 入口开关 | 浮在播放器上的开关,仅当字幕轨语言与 `targetLang` 不同时显示,默认关,在 `siteRules` 里按域名记住 | 语言相同时无开关;状态刷新后保留 |
+| V6 YouTube 适配器 | 整条轨道路径走播放器的 timedtext 数据;降级路径逐条观察已渲染的字幕容器;两条路径都要冒烟,因为 timedtext 接口现已要求会话 token,随时可能失效 | 在带字幕的视频上手工冒烟,并强制关闭一次 timedtext 路径 |
+| V7 bilibili 适配器 | 整条轨道路径走播放器字幕接口的 CC JSON;降级路径观察已渲染的字幕层 | 在带 CC 的视频上手工冒烟;目标为 zh-CN 时中文视频不出现开关 |
+| V8 Firefox + 发版 | Firefox 产物用 `<track>` fixture 校验;README 与商店 listing 更新;版本号递增 | `pnpm verify:firefox` 绿;两个商店描述都提到该功能 |
+
+**已知风险**:YouTube 可能在没有任何通知的情况下让整条轨道路径失效,所以降级路径是一等模式。bilibili 的字幕接口没有文档,可能依赖页面自身的请求上下文;若内容脚本拿不到,bilibili 适配器首版只带降级路径,整条轨道路径转为后续任务。

@@ -188,3 +188,22 @@ Phase 1 shipped after this plan was aligned; full rationale and trade-offs in AD
 
 - **Phase 1 — shipped**: drag-select a capture region over a frozen tab snapshot on injectable pages, streaming the result as a Translation Card in place; automatic fallback to an extension page on restricted pages (built-in PDF viewer, browser-internal pages), which also accepts pasted / dropped / chosen images; entries in the popup and the right-click context menu; resolved through the existing Feature Override chain (Selection / Page / Image), falling back to the Global Default Provider, and requiring a vision-capable model (a non-vision model error deep-links to Routing settings); `ChatRequest` and both protocol adapters are multimodal; a one-time first-use privacy notice; no translation cache for images.
 - **Phase 2 — not implemented**: right-clicking an image element to translate it directly (`srcUrl` route — cross-origin fetch, lazy-load placeholders); a dedicated keyboard shortcut.
+
+## 14. Video Subtitle Translation
+
+Aligned on 2026-10-27; full rationale and rejected alternatives in ADR-0008. Ships as one release covering all three site adapters.
+
+**Scope**: translate subtitle tracks the page already has (native `<video><track>`, YouTube captions, bilibili CC) and overlay the translation under the original cue. No speech recognition — Index-Echo-S2TT is a local GPU pipeline with no hosted API and Chinese-source-only, so it is out of scope. Index-Translate's text models are reached through an ordinary `openai`-protocol provider; the only bilibili-specific code is a form preset.
+
+| Task | Content | Acceptance |
+|---|---|---|
+| V1 Schema + routing | `TranslateFeature` gains `video`; `ProfileDefaults.video?` falls back to `global`; `PromptOverrides.videoBatch`; `resolveProfileFrom`, `pruneDefaults`, import/export and their tests cover the new feature | Unit tests green; a v2 settings file without `video` still loads |
+| V2 Settings page | DefaultsPanel gains a "Video subtitles" row; PromptsPanel gains the `videoBatch` editor; Provider form gains the "Index-Translate (bilibili public API)" preset that pre-fills protocol / Base URL / model and is labelled as a third-party free service with no SLA; i18n for en + zh-CN; privacy policy sentence | Preset fills the form but never adds a provider on its own |
+| V3 Adapter interface + generic `<track>` | `src/video/adapter.ts`: `detect(): TrackInfo \| null` (language, whole-track availability), `loadTrack(): Cue[]`, `observeCues(cb)` for the degraded path, `mount(overlay)`; generic adapter reads WebVTT from `<track>` elements (same-origin and `crossorigin` cases) | Playwright fixture page with a `<track>` shows translated cues from the mock LLM |
+| V4 Orchestrator + overlay | Rolling window ~3 min ahead of the playhead; batches of ~20 numbered cues with the previous batch's tail as context; seek resets the window; `TranslationCache` keyed on cue text; overlay follows `pageMode` (bilingual / replace); failed batch shows original only and flips the toggle to an error state, no toast | Scrubbing back costs no new requests; a mock 500 shows the error state |
+| V5 Entry toggle | Toggle floated over the player, shown only when the track language differs from `targetLang`, off by default, remembered per domain in `siteRules` | Toggle absent when languages match; state survives reload |
+| V6 YouTube adapter | Whole-track path via the player's timedtext data; degraded path observes the rendered caption container cue by cue; both paths are smoke-tested because the timedtext endpoint now requires a session token and may stop working | Manual smoke on a captioned video, with the timedtext path forcibly disabled once |
+| V7 bilibili adapter | CC subtitle JSON from the player's subtitle endpoint as the whole-track path; degraded path observes the rendered subtitle layer | Manual smoke on a video with CC; no toggle on a Chinese video when target is zh-CN |
+| V8 Firefox + release | Firefox build verified with the `<track>` fixture; README and store listing updated; version bump | `pnpm verify:firefox` green; both store descriptions mention the feature |
+
+**Open risks**: YouTube may break the whole-track path without notice, which is why the degraded path is a first-class mode. bilibili's subtitle endpoint is undocumented and may need the page's own request context; if it cannot be fetched from the content script, the bilibili adapter ships with the degraded path only and the whole-track path becomes a follow-up.
