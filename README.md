@@ -31,7 +31,7 @@ manual submission to the Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO)
   - shares the selection pipeline: same routed model, same "Selection translation" prompt, same cache
 - **Video subtitle translation** — translate the subtitles a video already has, overlaid on the player:
   - works on YouTube, bilibili, and any page with a `<video><track>`; a switch floats over the player whenever the subtitle track is not already in your target language, off by default, remembered per site
-  - bilingual (translation under the original cue) or translation-only, following the page-translation display mode; translates a rolling window ahead of the playhead, so stopping halfway spends only what you watched; each cue is cached, so scrubbing back is free
+  - bilingual (translation under the original cue) or translation-only, its own setting switchable beside the player; translates a rolling window ahead of the playhead, so stopping halfway spends only what you watched; each cue is cached, so scrubbing back is free
   - no speech recognition: a video without a subtitle track has nothing to translate
 
 <details>

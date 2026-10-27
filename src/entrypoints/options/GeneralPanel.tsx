@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { MessageKey } from '@/i18n/messages';
 import { useT } from '@/i18n/useI18n';
 import { LANGUAGES } from '@/languages';
-import type { GeneralSettings, SelectionTrigger, UiLang } from '@/storage/schema';
+import type { GeneralSettings, PageMode, SelectionTrigger, UiLang } from '@/storage/schema';
 
 interface Props {
   general: GeneralSettings;
@@ -12,6 +12,11 @@ interface Props {
   onDisabledSites: (sites: string[]) => void;
   onVideoSites: (sites: string[]) => void;
 }
+
+const VIDEO_MODES: Array<{ value: PageMode; labelKey: MessageKey; hintKey: MessageKey }> = [
+  { value: 'bilingual', labelKey: 'genVideoModeBilingual', hintKey: 'genVideoModeBilingualHint' },
+  { value: 'replace', labelKey: 'genVideoModeOnly', hintKey: 'genVideoModeOnlyHint' },
+];
 
 const TRIGGERS: Array<{ value: SelectionTrigger; labelKey: MessageKey; hintKey: MessageKey }> = [
   { value: 'icon', labelKey: 'triggerIconLabel', hintKey: 'triggerIconHint' },
@@ -103,6 +108,24 @@ export function GeneralPanel({
       </label>
 
       <SiteList labelKey="genDisableSites" sites={disabledSites} onChange={onDisabledSites} />
+
+      <fieldset className="radios">
+        <legend className="field__label">{t('genVideoMode')}</legend>
+        {VIDEO_MODES.map((m) => (
+          <label key={m.value} className="radio">
+            <input
+              type="radio"
+              name="video-mode"
+              checked={(general.videoMode ?? 'bilingual') === m.value}
+              onChange={() => onGeneral({ videoMode: m.value })}
+            />
+            <span className="radio__body">
+              <span className="radio__label">{t(m.labelKey)}</span>
+              <span className="radio__hint">{t(m.hintKey)}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <SiteList
         labelKey="genVideoSites"
         hintKey="genVideoSitesHint"

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useT } from '@/i18n/useI18n';
-import { getState, setEnabled, subscribe } from './store';
+import { getState, setEnabled, setVideoMode, subscribe } from './store';
 
 /**
  * The switch floated over the player (ADR-0008). Shown only while the page has
@@ -27,19 +27,34 @@ export function VideoToggle() {
     .filter(Boolean)
     .join(' ');
 
+  const bilingual = state.mode === 'bilingual';
   return (
-    <button
-      type="button"
-      className={className}
+    <div
+      className="llmt-video-controls"
       style={{
         left: `${state.rect.left + state.rect.width - 12}px`,
         top: `${state.rect.top + 12}px`,
       }}
-      title={state.status === 'error' ? state.error : t('videoToggleTitle')}
-      aria-pressed={running}
-      onClick={() => void setEnabled(!running)}
     >
-      {label}
-    </button>
+      {running && (
+        <button
+          type="button"
+          className="llmt-video-mode"
+          title={t('toolbarModeTitle')}
+          onClick={() => void setVideoMode(bilingual ? 'replace' : 'bilingual')}
+        >
+          {bilingual ? t('toolbarBilingual') : t('toolbarOnly')}
+        </button>
+      )}
+      <button
+        type="button"
+        className={className}
+        title={state.status === 'error' ? state.error : t('videoToggleTitle')}
+        aria-pressed={running}
+        onClick={() => void setEnabled(!running)}
+      >
+        {label}
+      </button>
+    </div>
   );
 }

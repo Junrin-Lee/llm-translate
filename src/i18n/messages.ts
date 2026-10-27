@@ -90,6 +90,11 @@ const EN = {
   genSelectionSearchHint:
     'Your model searches the selected text and answers in the panel. Works with the "Show an icon" trigger only.',
   genDisableSites: 'Disable the selection icon on these sites',
+  genVideoMode: 'Video subtitle display',
+  genVideoModeBilingual: 'Bilingual',
+  genVideoModeBilingualHint: 'The original cue above its translation.',
+  genVideoModeOnly: 'Translation only',
+  genVideoModeOnlyHint: 'Just the translation; the original shows until it arrives.',
   genVideoSites: 'Keep video subtitle translation on for these sites',
   genVideoSitesHint:
     'Added when you switch the subtitle button on over a video; remove a site to switch it back off.',
@@ -297,6 +302,11 @@ const ZH: Record<MessageKey, string> = {
   genSelectionSearchHint:
     '由模型搜索选中的文字,结果显示在面板里。仅在触发方式为「显示图标」时生效。',
   genDisableSites: '在这些站点禁用划词图标',
+  genVideoMode: '视频字幕展示',
+  genVideoModeBilingual: '双语',
+  genVideoModeBilingualHint: '原字幕在上,译文在下。',
+  genVideoModeOnly: '仅译文',
+  genVideoModeOnlyHint: '只显示译文;译文未到时先显示原文。',
   genVideoSites: '在这些站点保持开启视频字幕翻译',
   genVideoSitesHint: '在视频上打开字幕按钮时自动加入;移除站点即关闭。',
   actionAdd: '添加',

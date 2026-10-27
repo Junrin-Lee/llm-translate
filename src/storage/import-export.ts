@@ -136,6 +136,9 @@ export function normalizeSettings(parsed: unknown): AppSettings {
   if (typeof generalRaw.selectionSearch === 'boolean') {
     general.selectionSearch = generalRaw.selectionSearch;
   }
+  if (PAGE_MODES.includes(generalRaw.videoMode as PageMode)) {
+    general.videoMode = generalRaw.videoMode as PageMode;
+  }
 
   const siteRaw = isRecord(source.siteRules) ? source.siteRules : {};
   const siteRules: AppSettings['siteRules'] = {

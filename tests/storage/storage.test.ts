@@ -228,6 +228,18 @@ describe('import/export', () => {
     expect(restored.prompts.videoBatch).toBeUndefined();
   });
 
+  it('keeps the video display mode through a round-trip and drops an unknown value', async () => {
+    const base = settings(['m1'], { global: 'm1' });
+    await importSettings(
+      exportSettings({ ...base, general: { ...base.general, videoMode: 'replace' } }, true),
+    );
+    expect((await getSettings()).general.videoMode).toBe('replace');
+
+    const bad = { ...base, general: { ...base.general, videoMode: 'sideways' } };
+    await importSettings(JSON.stringify(bad));
+    expect((await getSettings()).general.videoMode).toBeUndefined();
+  });
+
   it('keeps the remembered video-subtitle sites through a round-trip and omits an empty list', async () => {
     const base = settings(['m1'], { global: 'm1' });
     const s: AppSettings = {

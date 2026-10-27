@@ -193,10 +193,10 @@ export async function watch(): Promise<void> {
   if (watching) return;
   watching = true;
   settings = await getSettings();
-  setState({ mode: settings.general.pageMode });
+  setState({ mode: settings.general.videoMode ?? 'bilingual' });
   watchSettings((next) => {
     settings = next;
-    setState({ mode: next.general.pageMode });
+    setState({ mode: next.general.videoMode ?? 'bilingual' });
     if (!adapter) scheduleProbe();
   });
 
@@ -369,6 +369,14 @@ export async function setEnabled(on: boolean): Promise<void> {
   }
   if (on) await start();
   else stop();
+}
+
+/** Bilingual or translation-only for the overlay; its own setting, not the page's. */
+export async function setVideoMode(mode: PageMode): Promise<void> {
+  settings ??= await getSettings();
+  setState({ mode });
+  settings = { ...settings, general: { ...settings.general, videoMode: mode } };
+  await updateSettings({ general: settings.general });
 }
 
 export function toggle(): void {

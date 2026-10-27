@@ -78,11 +78,18 @@
   font-size: 13px;
 }
 
-/* The per-site switch, anchored to the video's top-right corner. */
-.llmt-video-toggle {
+/* Controls anchored to the video's top-right corner: the mode switch (while
+   running) and the per-site switch. */
+.llmt-video-controls {
   position: fixed;
   z-index: 2147483646;
   transform: translateX(-100%);
+  display: flex;
+  gap: 6px;
+}
+
+.llmt-video-toggle,
+.llmt-video-mode {
   padding: 5px 11px;
   border: 1px solid rgb(255 255 255 / 0.35);
   border-radius: 999px;
@@ -97,7 +104,9 @@
 }
 
 .llmt-video-toggle:hover,
-.llmt-video-toggle:focus-visible {
+.llmt-video-toggle:focus-visible,
+.llmt-video-mode:hover,
+.llmt-video-mode:focus-visible {
   opacity: 1;
 }
 
@@ -109,4 +118,8 @@
 
 .llmt-video-toggle.is-error {
   background: rgb(176 32 32 / 0.9);
+}
+
+.llmt-video-mode {
+  opacity: 0.9;
 }

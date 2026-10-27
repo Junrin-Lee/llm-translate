@@ -133,11 +133,18 @@ test('no toggle when the track is already in the target language', async () => {
   }
 });
 
-test('the translate-video message still toggles it, and replace mode shows the translation alone', async () => {
+test('the translate-video message still toggles it, and translation-only mode shows the translation alone', async () => {
   const ext = await launchWithExtension();
   try {
     await seedSettings(ext, {
-      general: { targetLang: 'zh-CN', selectionTrigger: 'icon', pageMode: 'replace', uiLang: 'en' },
+      general: {
+        targetLang: 'zh-CN',
+        selectionTrigger: 'icon',
+        // The page mode must not leak into the overlay: only videoMode counts.
+        pageMode: 'bilingual',
+        videoMode: 'replace',
+        uiLang: 'en',
+      },
     });
     const page = await ext.context.newPage();
     const url = `${BASE_URL}/fixtures/video.html`;
@@ -149,6 +156,10 @@ test('the translate-video message still toggles it, and replace mode shows the t
     const overlay = page.locator('.llmt-video');
     await expect(overlay.locator('.llmt-video__translation').first()).toContainText('[[MT]]');
     await expect(overlay.locator('.llmt-video__original')).toHaveCount(0);
+
+    // The in-player mode button flips it back to bilingual without a reload.
+    await page.locator('.llmt-video-mode').click();
+    await expect(overlay.locator('.llmt-video__original').first()).toContainText('elephants');
   } finally {
     await ext.context.close();
   }

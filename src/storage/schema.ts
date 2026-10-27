@@ -33,6 +33,11 @@ export interface GeneralSettings {
   uiLang: UiLang;
   /** Show a search icon next to the selection icon; unset means off. */
   selectionSearch?: boolean;
+  /**
+   * How Video Subtitle Translation draws its cues; independent of pageMode
+   * (ADR-0008 amendment). Unset means bilingual.
+   */
+  videoMode?: PageMode;
 }
 
 export interface SiteRules {
