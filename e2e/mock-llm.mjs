@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // A tiny stand-in for an LLM provider: speaks both the OpenAI and Anthropic
@@ -130,12 +130,21 @@ function streamAnthropic(res, text) {
   res.end();
 }
 
+// Fixtures are mostly HTML; the video fixture also needs its clip and its
+// WebVTT served with media types Chromium will accept for <video> and <track>.
+const FIXTURE_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.vtt': 'text/vtt; charset=utf-8',
+  '.webm': 'video/webm',
+};
+
 function serveFixture(res, pathname) {
   const name = normalize(pathname.replace(/^\/fixtures\//, '')).replace(/^(\.\.(\/|\\|$))+/, '');
   try {
-    const html = readFileSync(join(DIR, 'fixtures', name));
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...CORS });
-    res.end(html);
+    const body = readFileSync(join(DIR, 'fixtures', name));
+    const type = FIXTURE_TYPES[extname(name)] ?? 'application/octet-stream';
+    res.writeHead(200, { 'content-type': type, ...CORS });
+    res.end(body);
   } catch {
     res.writeHead(404, CORS);
     res.end('not found');
