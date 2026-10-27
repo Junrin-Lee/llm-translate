@@ -2,7 +2,7 @@
 
 **English** · [简体中文](./CONTEXT.zh-CN.md)
 
-A browser extension built for release to the Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO): it provides three features — Selection Translation, Page Translation, and Screenshot Translation. Its translation capability comes entirely from the user's own LLM API (an OpenAI-compatible or Anthropic-compatible protocol) — no self-hosted backend, no account system.
+A browser extension built for release to the Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO): it provides Selection Translation, Page Translation, Screenshot Translation, Text Translation and Video Subtitle Translation. Its translation capability comes entirely from the user's own LLM API (an OpenAI-compatible or Anthropic-compatible protocol) — no self-hosted backend, no account system.
 
 ## Language
 
@@ -39,6 +39,14 @@ _Avoid_: replace mode
 **Auto-translate Site (自动翻译站点)**:
 A domain the user has marked as "always translate"; visiting its pages automatically triggers Page Translation.
 _Avoid_: whitelist, auto site
+
+**Video Subtitle Translation (视频字幕翻译)**:
+Translation of the subtitle track a video page already carries (YouTube, bilibili, or any `<video><track>`), overlaid on the player as the video plays, in Bilingual or Translation-only Mode. It never recognises speech. Switched on per site from a toggle floated over the player; translates a rolling window ahead of the playhead and caches each cue (ADR-0008).
+_Avoid_: video translation, caption generation, speech translation, subtitle download
+
+**Site Adapter (站点适配器)**:
+The per-site module behind Video Subtitle Translation that answers three questions — is there a subtitle track, what language is it in, and either hand over the whole track or report cues as the player shows them. The orchestrator and overlay never know which site they are on. There are three: generic `<track>`, YouTube, bilibili.
+_Avoid_: site plugin, scraper, site handler
 
 **Screenshot Translation (截屏翻译)**:
 Translation of the text inside a single image the user supplies — primarily by dragging a capture region on the current tab (on pages where the content script cannot run, e.g. the built-in PDF viewer, it automatically falls back to capturing the visible area and cropping inside an extension page), or by pasting / uploading an image. The result streams as a Translation Card. Requires the resolved Model Profile's model to accept image input.

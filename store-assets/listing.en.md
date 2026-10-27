@@ -6,7 +6,7 @@
 
 **Summary** (≤132 chars):
 
-> Selection, page, screenshot & text translation with your own OpenAI/Anthropic-compatible key. No account, no backend, no telemetry.
+> Selection, page, screenshot, text & video-subtitle translation with your OpenAI/Anthropic-compatible key. No backend, no telemetry.
 
 ## Detailed description
 
@@ -38,14 +38,24 @@ Open the popup, type or paste any text, pick a target language, and get a
 streaming translation with copy and retry. Uses the same model and prompt as
 selection translation.
 
+**Video subtitle translation**
+On YouTube, bilibili, or any page whose video carries a subtitle track, a switch
+floats over the player whenever the subtitles are not already in your target
+language. Switch it on to see each cue translated under the original (or alone,
+in translation-only mode) as the video plays. It translates a short window ahead
+of the playhead and caches every cue, so scrubbing back costs nothing. No speech
+recognition: the video must already have subtitles.
+
 **Your keys, your endpoint, your privacy**
 - Bring your own OpenAI-compatible or Anthropic-compatible API key.
 - Everything is stored locally on your device — no account, no sign-in.
-- The only network request goes to the endpoint you configure; the developer runs
-  no server and collects no data. No telemetry.
+- Translation requests go only to the endpoint you configure (video subtitle
+  files are fetched from the video site itself, without your key); the developer
+  runs no server and collects no data. No telemetry.
 
 **Made to fit your workflow**
-- Multiple provider profiles with a global default and per-feature overrides.
+- Multiple provider profiles with a global default and per-feature overrides,
+  plus a one-click preset for bilibili's free Index-Translate public API.
 - Trigger by floating icon, instantly on selection, or by keyboard shortcut.
 - Right-click menu and an auto-translate list for sites you always want translated.
 - Customizable prompt templates, per-site disable list, and JSON import/export
@@ -59,10 +69,11 @@ selection translation.
 3. Screenshot translation: drag-select a region over a frozen page capture; the translation streams in a card.
 4. Settings — providers, with connection test.
 5. Settings — routing, prompts, and cache.
+6. Video subtitle translation: bilingual cues over a YouTube video, with the per-site switch.
 
 ## AMO (Firefox Add-ons)
 
-> Selection, page, screenshot & text translation with your own OpenAI/Anthropic-compatible key. No account, no backend, no telemetry.
+> Selection, page, screenshot, text & video-subtitle translation with your OpenAI/Anthropic-compatible key. No backend, no telemetry.
 
 The same extension, now on Firefox (Manifest V3, Firefox 128+).
 

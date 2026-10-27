@@ -48,8 +48,13 @@ When a feature runs, the extension's background service worker sends the followi
   (`Authorization: Bearer …` for OpenAI-compatible endpoints, or `x-api-key: …`
   for Anthropic-compatible endpoints).
 
-These requests go **only** to the Base URL you entered. The extension makes no
-other network requests. It does not send analytics, usage statistics, crash
+These requests go **only** to the Base URL you entered. The one other kind of
+network request the extension makes is for Video Subtitle Translation: when you
+switch it on for a video, the extension fetches that video's subtitle file from
+the site you are already on (the `<track>` file, YouTube's captions endpoint, or
+bilibili's subtitle API), the same way the page's own player would, without your
+API key. The subtitle text is then sent to your configured endpoint like any other
+text you translate. Beyond that the extension makes no network requests. It does not send analytics, usage statistics, crash
 reports, or any identifying information to us or to any third party.
 
 Because you choose the endpoint, the text you translate is subject to the privacy

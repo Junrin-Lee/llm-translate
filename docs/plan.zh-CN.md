@@ -204,7 +204,7 @@ v1(到 v0.3.0 为止)把连接、模型和参数装在一条扁平的 `ProviderP
 | V5 入口开关 | 浮在播放器上的开关,仅当字幕轨语言与 `targetLang` 不同时显示,默认关,在 `siteRules` 里按域名记住 | 语言相同时无开关;状态刷新后保留 |
 | V6 YouTube 适配器 —— 2026-10-27 完成 | 整条轨道路径:MAIN world 钩子(`youtube-hook.js`,仅注入 youtube.com)上报字幕列表和播放器自己带 `pot` 签名的 timedtext URL;适配器打开 CC 让播放器发出请求,然后在该 URL 上只改 `lang` / `kind`(其余字段必须保留,token 绑定在它们上)并读 `fmt=json3`。降级路径观察 `.ytp-caption-segment`。运行时隐藏原生字幕;UI 宿主会移入全屏元素,叠加层在全屏下仍可见 | 真实浏览器手工验证:上传字幕轨 336 条、自动生成轨 676 条均取到。`scripts/smoke-youtube.mjs` 已写但目前跑不通:YouTube 对 Playwright 的 Chromium 拒发 token(播放器自己的请求也返回空),品牌版 Chrome 137+ 不再支持命令行加载未打包扩展 |
 | V7 bilibili 适配器 —— 2026-10-27 完成 | 整条轨道路径:从 URL 取 BV 号和 `p`,`x/web-interface/view` 给 aid 和该分 P 的 cid,匿名 `x/v2/dm/view` 列轨道(无 cookie、无 WBI),`subtitle_url` 改写为 `https:` 后读 `{ body: [{ from, to, content }] }`。原始轨:`ai-xx` 轨所指语言的上传轨,其次该 ai 轨,再次第一条。降级路径观察 `.bili-subtitle-x-subtitle-panel-major-group`;运行时隐藏原生字幕层 `.bpx-player-subtitle-wrap` | 按记录下来的接口形态做了单测;匿名通道和 https 改写在真实浏览器里手工验证过(测试视频 12 条轨道)。播放器 DOM 类名取自真实页面,但原生字幕路径匿名状态下无法演练(bilibili 只给登录用户渲染字幕) |
-| V8 Firefox + 发版 | Firefox 产物用 `<track>` fixture 校验;README 与商店 listing 更新;版本号递增 | `pnpm verify:firefox` 绿;两个商店描述都提到该功能 |
+| V8 Firefox + 发版 —— 2026-10-27 完成 | `pnpm verify:firefox` 绿;Firefox Selenium 冒烟在本机跑不了(Firefox 158 拒绝 WebDriver 导航到 `moz-extension://` 页面,六个用例在任何断言之前就失败,与本次改动无关);README(中英)、商店文案(中英)、权限说明、AMO 审核备注、CONTEXT 词汇表、隐私政策已更新;版本号升到 0.7.0 | 商店截图 11(视频字幕)仍待拍;AMO / Chrome 提交仍为手动 |
 
 **风险核实(2026-10-27,真实浏览器验证)**:
 

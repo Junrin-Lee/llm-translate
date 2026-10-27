@@ -2,6 +2,8 @@
 
 [English](./0008-video-subtitle-translation.md) · **简体中文**
 
+> **注(2026-10-27):**本文写成之后发现,公开端点的 `/v1/models` 也列出了 `Index-Echo-S2TT-2B/9B`,所以下文"没有托管 API"对语音模型可能已不成立。本次发版的范围决定不变;若日后重新考虑语音转字幕,这是第一件要重新核实的事。
+
 视频字幕翻译翻译的是视频页面本来就带的字幕轨 —— 原生 `<video><track>`(WebVTT)、YouTube 字幕、bilibili 的 CC 字幕 —— 并在播放时把译文显示在原字幕下方。它不做语音识别。我们为此考察了 bilibili 的 [Index-Translate](https://github.com/bilibili/Index-Translate) 系列,发现里面是两样很不一样的东西。它的文本模型(2B / 9B / 35B-A3B)是普通的 chat completion 模型,还有一个免费的 OpenAI 兼容公开端点 `https://index-translate.bilibili.com/v1`,所以扩展今天就能通过一条 `openai` 协议的 `LlmProvider` 用上它,不需要任何新代码;我们只加一个表单预设,别的不动。它的语音转字幕模型 Index-Echo-S2TT 是唯一真正碰音频的部分,但它只以本地 Python 流水线的形式提供(约 10 GB 显存、ffmpeg 在 PATH 上、只支持中文源音频、目标语言限英/日/西),没有托管 API。要求用户为了一个浏览器扩展去自建 GPU 服务,和 ADR-0002、ADR-0003 的薄客户端立场相悖;而语言限制会让这个功能对它本该服务的大部分视频毫无用处。因此语音识别不在范围内,功能本身对模型不挑:字幕文本走和全文翻译一样的 `ChatRequest` 路径,发给用户路由到的任何模型。
 
 ## Consequences

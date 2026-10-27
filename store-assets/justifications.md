@@ -6,9 +6,10 @@ relevant fields into the store submission forms.
 ## Single purpose
 
 LLM Translate does one thing: **help the user understand text in a language they
-read** — translating a selection, the whole page, typed or pasted text, or the
-text inside a screenshot region, and (optionally, off by default) asking the same
-model to explain a selected word or phrase with Selection Search. It uses an API
+read** — translating a selection, the whole page, typed or pasted text, the
+text inside a screenshot region, or the subtitles a video already carries, and
+(optionally, off by default) asking the same model to explain a selected word or
+phrase with Selection Search. It uses an API
 endpoint the user configures with their own key (BYOK).
 
 ## Permissions
@@ -52,8 +53,19 @@ Two independent reasons, both intrinsic to the product:
 On Firefox (MV3) this is user-revocable; the extension degrades to an explicit
 Permission Onboarding flow instead of breaking silently.
 
-The content script and page context **never** make network requests and never
-receive the API key — all egress is from the background service worker only.
+The API key never leaves the background service worker: every LLM request is
+made there. The content script makes only same-site, key-less requests for
+Video Subtitle Translation — the subtitle file a `<track>` points at, YouTube's
+captions endpoint, and bilibili's subtitle API — exactly as the page's own
+player would.
+
+### `web_accessible_resources: youtube-hook.js` (youtube.com only)
+Video Subtitle Translation on YouTube needs two things only the page's own
+JavaScript world can see: the caption track list, and the signed captions URL
+the player requests (the endpoint returns an empty body without the player's
+token). The content script injects this one bundled script into youtube.com
+pages; it reads those two values and reports them back over `postMessage`. It
+makes no requests of its own, carries no key, and is exposed to no other site.
 
 ## Remote code
 
@@ -68,8 +80,10 @@ limited to http/https.
 - **Personally identifiable information:** not collected.
 - **Health, financial, authentication, personal communications, location, web
   history, user activity:** not collected.
-- **Website content:** the text the user chooses to translate or search — or, for
-  Screenshot Translation, the captured image region the user drag-selects — is
+- **Website content:** the text the user chooses to translate or search — for
+  Screenshot Translation, the captured image region the user drag-selects; for
+  Video Subtitle Translation, the subtitle cues of the video the user switched it
+  on for — is
   sent **only** to the API endpoint the user configured, solely to perform the
   request. It is not sent to the developer and not to any other party. (A
   web-enabled model may search the web on the provider's side; that is governed

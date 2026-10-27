@@ -29,14 +29,18 @@ manual submission to the Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO)
 - **Text translation** — type or paste text in the popup and translate it with a streaming result:
   - the target language starts on your default and can be switched per use (a finished result re-translates on switch); `Ctrl/⌘ + Enter` to translate; pasted text translates right away, and typed text translates on its own 2 seconds after you stop typing; copy, retry
   - shares the selection pipeline: same routed model, same "Selection translation" prompt, same cache
+- **Video subtitle translation** — translate the subtitles a video already has, overlaid on the player:
+  - works on YouTube, bilibili, and any page with a `<video><track>`; a switch floats over the player whenever the subtitle track is not already in your target language, off by default, remembered per site
+  - bilingual (translation under the original cue) or translation-only, following the page-translation display mode; translates a rolling window ahead of the playhead, so stopping halfway spends only what you watched; each cue is cached, so scrubbing back is free
+  - no speech recognition: a video without a subtitle track has nothing to translate
 
 <details>
 <summary><b>More, for power users</b> — providers, routing, dual protocol, triggers, customization, cache (click to expand)</summary>
 
-- **Providers, models and routing** — save connections (protocol / Base URL / key) separately from models (a model name on one connection, plus optional params), so swapping models on one gateway never means retyping the endpoint; set a global default and optionally override the model per feature (selection, page, screenshot)
+- **Providers, models and routing** — save connections (protocol / Base URL / key) separately from models (a model name on one connection, plus optional params), so swapping models on one gateway never means retyping the endpoint; set a global default and optionally override the model per feature (selection, page, screenshot, video subtitles); a one-click preset fills in bilibili's free Index-Translate public API
 - **Dual protocol** — OpenAI-compatible (`/chat/completions`) and Anthropic-compatible (`/v1/messages`), hand-rolled lightweight client, no vendor SDK
 - **Flexible triggers** — selection icon / instant / shortcut-only; page translation via the popup, keyboard shortcut, right-click menu, or an auto-translate site list
-- **Customizable** — override the four prompt templates and reset to default; UI language (Automatic / English / 中文); per-site disable list; JSON settings import/export (keys stripped by default)
+- **Customizable** — override the prompt templates (dictionary, selection, search, page, screenshot, video subtitles) and reset to default; UI language (Automatic / English / 中文); per-site disable list; JSON settings import/export (keys stripped by default)
 - **Local cache** — content-keyed, LRU-evicted; re-translating a page after refresh is instant. View usage and clear it from settings.
 
 </details>
@@ -68,6 +72,7 @@ A provider is one endpoint plus one key. A model picks a model name on a provide
 - **Selection**: select text on any page → click the icon (or press `Ctrl/⌘ + Shift + S`)
 - **Page**: click the extension icon → "Translate this page", or press `Ctrl/⌘ + Shift + P`, or use the right-click menu
 - **Text**: click the extension icon → "Text translation", type or paste, pick the target language, press `Ctrl/⌘ + Enter`
+- **Video subtitles**: open a captioned video on YouTube, bilibili, or any page with a `<track>` → click **Translate subtitles** on the player's top-right corner; it stays on for that site
 - **Auto-translate a site**: open the popup and tick **Always translate** for the current site — its pages then translate automatically on load
 - Shortcuts can be rebound at `chrome://extensions/shortcuts`
 
@@ -98,7 +103,7 @@ A provider is one endpoint plus one key. A model picks a model name on a provide
 
 The settings page uses a sidebar: **Providers**, **Models**, **Routing**, **Translation**, **Prompts**,
 **Backup**, **Cache**. The Translation section covers target language, interface language,
-selection trigger, and the per-site disable list.
+selection trigger, the per-site disable list, and the sites where video subtitle translation stays on.
 
 | ![Providers settings: protocol / Base URL / key](store-assets/screenshots/03-providers.png) | ![Routing: assign a model per feature (selection, page, screenshot)](store-assets/screenshots/04-routing.png) |
 | :--: | :--: |
@@ -173,16 +178,18 @@ pnpm screenshots  # regenerate the store screenshots in store-assets/
 │   ├── i18n/                 in-app en/zh catalogs + t() / useT() (not browser.i18n)
 │   ├── llm/                  dual-protocol client: types, sse, base-url, openai, anthropic, http, client
 │   ├── storage/              local-only settings, resolve/fallback, import/export: schema, index, import-export
-│   ├── prompts/              four default templates (+ screenshot) + interpolation: templates, index
+│   ├── prompts/              default templates (dictionary / selection / search / page / screenshot / video) + interpolation
 │   ├── segmenter/            full-page DOM segmenter (block-level units)
 │   ├── selection/            selection classification + dictionary parsing: classify, dict-result
 │   ├── translator/           orchestrate / batch / cache / DOM inject: orchestrator, batch, cache, inject
+│   ├── video/                video subtitles: adapter interface, WebVTT / json3 parsers, rolling-window orchestrator, site adapters (track, youtube, bilibili)
 │   ├── messaging/            background message protocol + request handler + port client: protocol, handler, port-client
 │   ├── ui/
 │   │   ├── selection/        selection icon, popup (dictionary / translation cards)
 │   │   ├── page/             in-page toolbar, page-translation store / controller
+│   │   ├── video/            subtitle overlay + per-site toggle, video store / controller
 │   │   └── PermissionBanner  site-access warning banner (popup + settings) for Permission Onboarding
-│   └── entrypoints/          background, content, popup/, options/, onboarding/ (WXT entrypoints)
+│   └── entrypoints/          background, content, popup/, options/, onboarding/, youtube-hook (WXT entrypoints)
 ├── tests/                    vitest suites mirroring src/
 ├── e2e/                      Playwright specs + mock LLM server + fixtures
 ├── e2e-firefox/              Selenium (vitest) smoke + permission-onboarding suite against a real Firefox
@@ -202,6 +209,7 @@ pnpm screenshots  # regenerate the store screenshots in store-assets/
 | M4 | Settings polish (prompt editor, import/export, cache clearing, in-app i18n) | ✅ |
 | M5 | Release (E2E, icons, privacy policy, brand finalized) | 🚧 only store submission left |
 | M6 | Firefox / AMO support (MV3 + Permission Onboarding, Selenium smoke) | 🚧 built; AMO submission left |
+| M7 | Video subtitle translation (YouTube / bilibili / `<track>`, Index-Translate preset) | ✅ built ([ADR-0008](docs/adr/0008-video-subtitle-translation.md)); store screenshot left |
 
 Full task breakdown in the roadmap ([core](docs/superpowers/plans/2026-07-06-llm-translate-roadmap.md),
 [Firefox](docs/superpowers/plans/2026-07-09-firefox-support.md)).

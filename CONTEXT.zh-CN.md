@@ -2,7 +2,7 @@
 
 [English](./CONTEXT.md) · **简体中文**
 
-一个面向 Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO) 发布的浏览器扩展:提供划词翻译、全文翻译与截屏翻译三个功能,翻译能力完全由用户自带的 LLM API(OpenAI 兼容协议或 Anthropic 兼容协议)提供,无自建后端、无账号体系。
+一个面向 Chrome Web Store / Edge Add-ons / Firefox Add-ons (AMO) 发布的浏览器扩展:提供划词翻译、全文翻译、截屏翻译、文本翻译与视频字幕翻译,翻译能力完全由用户自带的 LLM API(OpenAI 兼容协议或 Anthropic 兼容协议)提供,无自建后端、无账号体系。
 
 ## Language
 
@@ -39,6 +39,14 @@ _Avoid_: 替换模式
 **自动翻译站点 (Auto-translate Site)**:
 被用户标记为"总是翻译"的域名;访问其页面时自动触发全文翻译。
 _Avoid_: 白名单、自动站点
+
+**视频字幕翻译 (Video Subtitle Translation)**:
+翻译视频页面本来就带的字幕轨(YouTube、bilibili 或任何 `<video><track>`),随播放叠加显示在播放器上,支持双语对照与仅译文。从不做语音识别。通过浮在播放器上的开关按站点打开;只预翻播放位置往后的滚动窗口,并缓存每条字幕(ADR-0008)。
+_Avoid_: 视频翻译、字幕生成、语音翻译、字幕下载
+
+**站点适配器 (Site Adapter)**:
+视频字幕翻译背后按站点划分的模块,回答三个问题——有没有字幕轨、是什么语言、要么交出整条轨道,要么在播放器显示字幕时逐条上报。编排器和叠加层从不知道自己在哪个站点。共三个:通用 `<track>`、YouTube、bilibili。
+_Avoid_: 站点插件、爬虫、站点处理器
 
 **截屏翻译 (Screenshot Translation)**:
 对用户提供的单张图片中文字的翻译 —— 主入口是在当前标签页上拖拽框选截取区域(content script 无法注入的页面,如内置 PDF 阅读器,自动降级为"截取可见区域后在扩展页内裁剪"),也支持粘贴/上传图片。结果以译文卡片流式输出。要求实际解析到的模型配置所选的模型支持图片输入。
