@@ -202,7 +202,7 @@ v1(到 v0.3.0 为止)把连接、模型和参数装在一条扁平的 `ProviderP
 | V3 适配器接口 + 通用 `<track>` | `src/video/adapter.ts`:`detect(): TrackInfo \| null`(语言、是否能拿整条轨道)、`loadTrack(): Cue[]`、降级路径用的 `observeCues(cb)`、`mount(overlay)`;通用适配器从 `<track>` 元素读 WebVTT(同源与 `crossorigin` 两种情况) | 带 `<track>` 的 Playwright fixture 页能显示 mock LLM 翻出的字幕 |
 | V4 编排器 + 叠加层 | 从播放位置往后约 3 分钟滚动预翻;约 20 条一批编号送入,带上一批末尾作上下文;跳进度重置窗口;`TranslationCache` 按字幕文本缓存;叠加层跟随 `pageMode`(双语 / 替换);某批失败只显示原字幕并把开关置为错误态,不弹 toast | 回拖进度不产生新请求;mock 返回 500 时出现错误态 |
 | V5 入口开关 | 浮在播放器上的开关,仅当字幕轨语言与 `targetLang` 不同时显示,默认关,在 `siteRules` 里按域名记住 | 语言相同时无开关;状态刷新后保留 |
-| V6 YouTube 适配器 | 整条轨道路径:在 youtube.com 注入 MAIN world 钩子,捕获播放器自己带 `pot` 签名的 timedtext URL 并复用于所有轨道;降级路径逐条观察已渲染的字幕容器;两条路径都要冒烟,因为钩子面可能变 | 在带字幕的视频上手工冒烟,并强制关闭一次钩子 |
+| V6 YouTube 适配器 —— 2026-10-27 完成 | 整条轨道路径:MAIN world 钩子(`youtube-hook.js`,仅注入 youtube.com)上报字幕列表和播放器自己带 `pot` 签名的 timedtext URL;适配器打开 CC 让播放器发出请求,然后在该 URL 上只改 `lang` / `kind`(其余字段必须保留,token 绑定在它们上)并读 `fmt=json3`。降级路径观察 `.ytp-caption-segment`。运行时隐藏原生字幕;UI 宿主会移入全屏元素,叠加层在全屏下仍可见 | 真实浏览器手工验证:上传字幕轨 336 条、自动生成轨 676 条均取到。`scripts/smoke-youtube.mjs` 已写但目前跑不通:YouTube 对 Playwright 的 Chromium 拒发 token(播放器自己的请求也返回空),品牌版 Chrome 137+ 不再支持命令行加载未打包扩展 |
 | V7 bilibili 适配器 | 整条轨道路径:匿名 `x/v2/dm/view` 列出轨道,`subtitle_url` 改写为 `https:` 后按 JSON 获取;降级路径观察已渲染的字幕层 | 在带 CC 的视频上手工冒烟;目标为 zh-CN 时中文视频不出现开关 |
 | V8 Firefox + 发版 | Firefox 产物用 `<track>` fixture 校验;README 与商店 listing 更新;版本号递增 | `pnpm verify:firefox` 绿;两个商店描述都提到该功能 |
 

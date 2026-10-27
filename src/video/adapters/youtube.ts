@@ -1,0 +1,194 @@
+import type { AdapterFactory, CueListener, SiteAdapter, SubtitleCue, TrackInfo } from '../adapter';
+import { createHookBridge, type HookBridge } from '../youtube/bridge';
+import { parseJson3 } from '../youtube/json3';
+import type { YtCaptionTrack, YtPlayerState } from '../youtube/protocol';
+
+/** How long to wait for the player to request its captions after CC is switched on. */
+const CAPTURE_TIMEOUT_MS = 5000;
+/** Caption DOM text must hold still this long before it counts as a cue (degraded path). */
+const CAPTION_SETTLE_MS = 400;
+/** Degraded-path cues have no end time; show each for this long at most. */
+const LIVE_CUE_SECONDS = 6;
+
+export interface YoutubeDeps {
+  bridge?: HookBridge;
+  fetch?: typeof fetch;
+  captureTimeoutMs?: number;
+}
+
+/**
+ * The spoken-language track: an auto-generated track names the language that
+ * was spoken, and an uploaded track in that language beats it on quality. With
+ * no auto-generated track, the first listed track is the uploader's original.
+ */
+export function pickOriginalTrack(tracks: YtCaptionTrack[]): YtCaptionTrack | null {
+  if (tracks.length === 0) return null;
+  const asr = tracks.find((t) => t.kind === 'asr');
+  if (!asr) return tracks[0];
+  return tracks.find((t) => !t.kind && t.lang === asr.lang) ?? asr;
+}
+
+/**
+ * Turn the player's own signed timedtext URL into one for `track`. Everything
+ * else on the URL (signature, `pot`, client fields) must stay: the token is
+ * bound to them and the endpoint answers an empty 200 without any of them.
+ */
+export function trackUrl(signed: string, track: YtCaptionTrack): string {
+  const url = new URL(signed);
+  url.searchParams.set('lang', track.lang);
+  if (track.kind) url.searchParams.set('kind', track.kind);
+  else url.searchParams.delete('kind');
+  url.searchParams.delete('tlang');
+  url.searchParams.set('fmt', 'json3');
+  return url.toString();
+}
+
+function ccButton(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('#movie_player .ytp-subtitles-button');
+}
+
+function ccIsOn(): boolean {
+  return ccButton()?.getAttribute('aria-pressed') === 'true';
+}
+
+function captionContainer(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('#movie_player .ytp-caption-window-container');
+}
+
+function captionText(): string {
+  const segments = document.querySelectorAll('#movie_player .ytp-caption-segment');
+  return Array.from(segments)
+    .map((s) => s.textContent ?? '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function createYoutubeAdapter(
+  video: HTMLVideoElement,
+  deps: YoutubeDeps = {},
+): SiteAdapter | null {
+  if (!document.getElementById('movie_player')) return null;
+  const bridge = deps.bridge ?? createHookBridge();
+  const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
+  const captureTimeoutMs = deps.captureTimeoutMs ?? CAPTURE_TIMEOUT_MS;
+
+  let chosen: YtCaptionTrack | null = null;
+  let ccWasOn: boolean | null = null;
+  let hiddenNative = false;
+
+  /** Switch CC on if it is off, remembering the user's state for stop(). */
+  function ensureCcOn(): void {
+    if (ccWasOn === null) ccWasOn = ccIsOn();
+    if (!ccIsOn()) ccButton()?.click();
+  }
+
+  /**
+   * The player only requests the track when CC goes on; if it was already on
+   * when the hook arrived, that request happened before we could see it, so
+   * toggle it off and on again.
+   */
+  function waitForSignedUrl(state: YtPlayerState): Promise<string> {
+    const current = state.timedtext;
+    if (current && new URL(current).searchParams.get('v') === state.videoId) {
+      return Promise.resolve(current);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error('YouTube did not request its captions in time'));
+      }, captureTimeoutMs);
+      const off = bridge.onTimedtext((url) => {
+        clearTimeout(timer);
+        off();
+        resolve(url);
+      });
+      if (ccWasOn === null) ccWasOn = ccIsOn();
+      const button = ccButton();
+      if (!button) return;
+      if (ccIsOn()) {
+        button.click();
+        setTimeout(() => button.click(), 300);
+      } else {
+        button.click();
+      }
+    });
+  }
+
+  return {
+    id: 'youtube',
+    video,
+    async detect(): Promise<TrackInfo | null> {
+      const state = await bridge.getState();
+      if (state) {
+        chosen = pickOriginalTrack(state.tracks);
+        if (!chosen) return null;
+        const info: TrackInfo = { lang: chosen.lang, complete: true };
+        if (chosen.name) info.label = chosen.name;
+        return info;
+      }
+      // Hook unavailable: the CC button still tells us captions exist, and the
+      // degraded path can read them off the player; the language is unknown.
+      const button = ccButton();
+      if (!button || getComputedStyle(button).display === 'none') return null;
+      return { lang: null, complete: false };
+    },
+    async loadTrack(): Promise<SubtitleCue[]> {
+      const state = await bridge.getState();
+      if (!state) throw new Error('YouTube hook unavailable');
+      chosen ??= pickOriginalTrack(state.tracks);
+      if (!chosen) throw new Error('no caption track');
+      const signed = await waitForSignedUrl(state);
+      const res = await doFetch(trackUrl(signed, chosen));
+      if (!res.ok) throw new Error(`captions fetch failed: ${res.status}`);
+      const body = await res.text();
+      if (!body) throw new Error('captions came back empty (token rejected)');
+      const cues = parseJson3(body);
+      if (cues.length === 0) throw new Error('captions had no cues');
+      return cues;
+    },
+    observeCues(listener: CueListener): () => void {
+      ensureCcOn();
+      let lastEmitted = '';
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const observer = new MutationObserver(() => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          const text = captionText();
+          if (!text || text === lastEmitted) return;
+          lastEmitted = text;
+          const start = video.currentTime;
+          listener({ start, end: start + LIVE_CUE_SECONDS, text });
+        }, CAPTION_SETTLE_MS);
+      });
+      const root = document.getElementById('movie_player') ?? document.body;
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
+      return () => {
+        observer.disconnect();
+        if (timer) clearTimeout(timer);
+      };
+    },
+    suppressNative(on: boolean): void {
+      const container = captionContainer();
+      if (on) {
+        if (container) {
+          container.style.visibility = 'hidden';
+          hiddenNative = true;
+        }
+        return;
+      }
+      if (hiddenNative && container) container.style.visibility = '';
+      hiddenNative = false;
+      // Put CC back the way the user had it.
+      if (ccWasOn !== null && ccIsOn() !== ccWasOn) ccButton()?.click();
+      ccWasOn = null;
+    },
+  };
+}
+
+export const youtubeAdapterFactory: AdapterFactory = {
+  id: 'youtube',
+  matches: (location) => /(^|\.)youtube\.com$/.test(location.hostname),
+  create: (video) => createYoutubeAdapter(video),
+};

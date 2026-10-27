@@ -36,6 +36,12 @@ export default defineConfig({
     // The content script runs on every page (selection + full-page DOM), and the
     // background must reach any user-configured LLM Base URL. See ADR-0001.
     host_permissions: ['<all_urls>'],
+    // The YouTube hook runs in the page's MAIN world (injected by the content
+    // script on youtube.com only) to read the caption list and the signed
+    // captions URL the isolated world cannot see (ADR-0008).
+    web_accessible_resources: [
+      { resources: ['youtube-hook.js'], matches: ['*://*.youtube.com/*'] },
+    ],
     // Handlers registered in background (T2.6 / T3.10). suggested_key is a hint;
     // Chrome silently drops it on conflict and the user can rebind at
     // chrome://extensions/shortcuts.

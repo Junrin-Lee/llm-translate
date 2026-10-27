@@ -10,6 +10,7 @@ import {
   type SubtitleCue,
 } from '@/video/adapter';
 import { trackAdapterFactory } from '@/video/adapters/track';
+import { youtubeAdapterFactory } from '@/video/adapters/youtube';
 import { sameLanguage } from '@/video/language';
 import {
   createLiveTranslator,
@@ -53,7 +54,7 @@ export interface VideoState {
 }
 
 /** Site adapters in priority order; the generic one matches everywhere and comes last. */
-const FACTORIES: readonly AdapterFactory[] = [trackAdapterFactory];
+const FACTORIES: readonly AdapterFactory[] = [youtubeAdapterFactory, trackAdapterFactory];
 /** DOM churn is coalesced before the page is probed again for a video. */
 const PROBE_DELAY_MS = 500;
 
@@ -213,8 +214,25 @@ export async function watch(): Promise<void> {
   const onLayout = () => refresh();
   window.addEventListener('resize', onLayout);
   window.addEventListener('scroll', onLayout, true);
+  document.addEventListener('fullscreenchange', () => {
+    followFullscreen();
+    refresh();
+  });
 
   await probe();
+}
+
+/**
+ * Only descendants of the fullscreen element are painted while it is up, so the
+ * UI host moves inside the player's container for the duration (a bare
+ * <video> going fullscreen has no room for anything else; nothing to do then).
+ */
+function followFullscreen(): void {
+  const host = document.querySelector('llm-translate-ui');
+  if (!host) return;
+  const fs = document.fullscreenElement;
+  if (fs && !(fs instanceof HTMLVideoElement) && !fs.contains(host)) fs.appendChild(host);
+  else if (!fs && host.parentElement !== document.body) document.body.appendChild(host);
 }
 
 /** Start on this page's main video. No-op while already running. */

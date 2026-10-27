@@ -1,0 +1,273 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { createYoutubeAdapter, pickOriginalTrack, trackUrl } from '@/video/adapters/youtube';
+import { createHookBridge } from '@/video/youtube/bridge';
+import { parseJson3 } from '@/video/youtube/json3';
+import {
+  CONTENT_SOURCE,
+  HOOK_SOURCE,
+  parseContentRequest,
+  parseHookMessage,
+  type YtPlayerState,
+} from '@/video/youtube/protocol';
+
+const SIGNED =
+  'https://www.youtube.com/api/timedtext?v=abc&ei=E&expire=1&signature=S&key=K&lang=en&tlang=de&potc=1&pot=P&fmt=vtt&c=WEB&cver=2';
+
+describe('parseJson3', () => {
+  it('reads uploaded-track events and keeps newlines as spaces', () => {
+    const src = JSON.stringify({
+      events: [
+        { tStartMs: 1200, dDurationMs: 2160, segs: [{ utf8: 'All right, so here\nwe are' }] },
+        { tStartMs: 5318, dDurationMs: 2656, segs: [{ utf8: 'the cool thing' }] },
+      ],
+    });
+    expect(parseJson3(src)).toEqual([
+      { start: 1.2, end: 3.36, text: 'All right, so here we are' },
+      { start: 5.318, end: 7.974, text: 'the cool thing' },
+    ]);
+  });
+
+  it('drops window-setup and aAppend events, joins word segments and clamps overlapping ends', () => {
+    const src = JSON.stringify({
+      events: [
+        { tStartMs: 0, dDurationMs: 1614200 },
+        { tStartMs: 17359, dDurationMs: 3961, segs: [{ utf8: 'hello' }, { utf8: ' everyone' }] },
+        { tStartMs: 19590, dDurationMs: 1730, aAppend: 1, segs: [{ utf8: '\n' }] },
+        { tStartMs: 19600, dDurationMs: 3839, segs: [{ utf8: 'the' }, { utf8: ' Sidetrack' }] },
+      ],
+    });
+    expect(parseJson3(src)).toEqual([
+      { start: 17.359, end: 19.6, text: 'hello everyone' },
+      { start: 19.6, end: 23.439, text: 'the Sidetrack' },
+    ]);
+  });
+
+  it('returns an empty list for malformed input', () => {
+    expect(parseJson3('')).toEqual([]);
+    expect(parseJson3('not json')).toEqual([]);
+    expect(parseJson3('{}')).toEqual([]);
+  });
+});
+
+describe('pickOriginalTrack', () => {
+  it('prefers the uploaded track in the auto-generated language, then the auto-generated one', () => {
+    const tracks = [{ lang: 'zh-CN' }, { lang: 'en' }, { lang: 'en', kind: 'asr' }, { lang: 'fr' }];
+    expect(pickOriginalTrack(tracks)).toEqual({ lang: 'en' });
+    expect(pickOriginalTrack([{ lang: 'zh-CN' }, { lang: 'en', kind: 'asr' }])).toEqual({
+      lang: 'en',
+      kind: 'asr',
+    });
+  });
+
+  it('falls back to the first listed track and null for none', () => {
+    expect(pickOriginalTrack([{ lang: 'de' }, { lang: 'en' }])).toEqual({ lang: 'de' });
+    expect(pickOriginalTrack([])).toBeNull();
+  });
+});
+
+describe('trackUrl', () => {
+  it('keeps the signed URL intact and only swaps the track fields', () => {
+    const url = new URL(trackUrl(SIGNED, { lang: 'de', kind: 'asr' }));
+    expect(url.searchParams.get('lang')).toBe('de');
+    expect(url.searchParams.get('kind')).toBe('asr');
+    expect(url.searchParams.get('fmt')).toBe('json3');
+    expect(url.searchParams.get('tlang')).toBeNull();
+    for (const key of ['pot', 'potc', 'signature', 'c', 'cver', 'ei', 'expire', 'key']) {
+      expect(url.searchParams.get(key)).toBe(new URL(SIGNED).searchParams.get(key));
+    }
+  });
+
+  it('removes a stale kind for an uploaded track', () => {
+    const url = new URL(trackUrl(`${SIGNED}&kind=asr`, { lang: 'en' }));
+    expect(url.searchParams.get('kind')).toBeNull();
+  });
+});
+
+describe('hook message protocol', () => {
+  it('accepts only well-formed messages from the hook', () => {
+    expect(parseHookMessage({ source: HOOK_SOURCE, type: 'timedtext', url: SIGNED })).toEqual({
+      source: HOOK_SOURCE,
+      type: 'timedtext',
+      url: SIGNED,
+    });
+    expect(
+      parseHookMessage({ source: HOOK_SOURCE, type: 'timedtext', url: 'https://evil.example/x' }),
+    ).toBeNull();
+    expect(parseHookMessage({ source: 'other', type: 'timedtext', url: SIGNED })).toBeNull();
+    expect(parseHookMessage(null)).toBeNull();
+    expect(parseHookMessage('string')).toBeNull();
+  });
+
+  it('sanitises a state message field by field', () => {
+    const parsed = parseHookMessage({
+      source: HOOK_SOURCE,
+      type: 'state',
+      id: 3,
+      state: {
+        videoId: 'abc',
+        tracks: [{ lang: 'en', kind: 'asr' }, { lang: 5 }, 'junk', { lang: 'de', name: 'German' }],
+        timedtext: 'https://evil.example/timedtext',
+      },
+    });
+    expect(parsed).toEqual({
+      source: HOOK_SOURCE,
+      type: 'state',
+      id: 3,
+      state: {
+        videoId: 'abc',
+        tracks: [
+          { lang: 'en', kind: 'asr' },
+          { lang: 'de', name: 'German' },
+        ],
+        timedtext: null,
+      },
+    });
+  });
+
+  it('accepts only the get-state request from the content side', () => {
+    expect(parseContentRequest({ source: CONTENT_SOURCE, type: 'get-state', id: 1 })).toEqual({
+      source: CONTENT_SOURCE,
+      type: 'get-state',
+      id: 1,
+    });
+    expect(parseContentRequest({ source: CONTENT_SOURCE, type: 'other', id: 1 })).toBeNull();
+    expect(parseContentRequest({ source: HOOK_SOURCE, type: 'get-state', id: 1 })).toBeNull();
+  });
+});
+
+describe('createHookBridge', () => {
+  it('injects once, answers get-state from the matching reply and ignores strangers', async () => {
+    const inject = vi.fn(async () => undefined);
+    const bridge = createHookBridge({ inject, win: window, timeoutMs: 200 });
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: null };
+    const seen: string[] = [];
+    bridge.onTimedtext((url) => seen.push(url));
+
+    const promise = bridge.getState();
+    // Injection settles over a few microtasks before the request is posted.
+    await new Promise((r) => setTimeout(r, 0));
+    // A stranger's message and a reply to a different id must not satisfy it.
+    // happy-dom's postMessage does not stamp `source`; dispatch as the browser would.
+    const fromPage = (data: unknown) =>
+      window.dispatchEvent(new MessageEvent('message', { data, source: window }));
+    fromPage({ source: HOOK_SOURCE, type: 'state', id: 999, state });
+    fromPage({ source: 'other', type: 'timedtext', url: SIGNED });
+    fromPage({ source: HOOK_SOURCE, type: 'state', id: 1, state });
+    fromPage({ source: HOOK_SOURCE, type: 'timedtext', url: SIGNED });
+    expect(await promise).toEqual(state);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual([SIGNED]);
+
+    await bridge.getState();
+    expect(inject).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves null when the hook never answers', async () => {
+    const bridge = createHookBridge({ inject: async () => undefined, win: window, timeoutMs: 30 });
+    expect(await bridge.getState()).toBeNull();
+  });
+});
+
+describe('createYoutubeAdapter', () => {
+  function player(): HTMLVideoElement {
+    document.body.innerHTML =
+      '<div id="movie_player"><video id="v"></video>' +
+      '<button class="ytp-subtitles-button" aria-pressed="false"></button>' +
+      '<div class="ytp-caption-window-container"></div></div>';
+    return document.getElementById('v') as HTMLVideoElement;
+  }
+
+  const bridgeWith = (state: YtPlayerState | null, timedtext: string[] = []) => {
+    const listeners = new Set<(url: string) => void>();
+    return {
+      bridge: {
+        getState: async () => state,
+        onTimedtext: (l: (url: string) => void) => {
+          listeners.add(l);
+          for (const url of timedtext) setTimeout(() => l(url), 0);
+          return () => listeners.delete(l);
+        },
+      },
+    };
+  };
+
+  it('returns null off the watch page', () => {
+    document.body.innerHTML = '<video id="v"></video>';
+    expect(
+      createYoutubeAdapter(document.getElementById('v') as HTMLVideoElement, bridgeWith(null)),
+    ).toBeNull();
+  });
+
+  it('detects the original track and loads it through the signed URL', async () => {
+    const video = player();
+    const state: YtPlayerState = {
+      videoId: 'abc',
+      tracks: [{ lang: 'zh-CN' }, { lang: 'en', kind: 'asr', name: 'English (auto)' }],
+      timedtext: null,
+    };
+    const fetch = vi.fn(async (_input: string | URL | Request) => {
+      const body = JSON.stringify({
+        events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: 'hi' }] }],
+      });
+      return { ok: true, status: 200, text: async () => body } as Response;
+    });
+    const adapter = createYoutubeAdapter(video, { ...bridgeWith(state, [SIGNED]), fetch });
+    expect(await adapter?.detect()).toEqual({
+      lang: 'en',
+      label: 'English (auto)',
+      complete: true,
+    });
+    const cues = await adapter?.loadTrack();
+    expect(cues).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+    const requested = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(requested.searchParams.get('lang')).toBe('en');
+    expect(requested.searchParams.get('kind')).toBe('asr');
+    expect(requested.searchParams.get('pot')).toBe('P');
+    // CC was switched on to make the player request its captions.
+    expect(document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+  });
+
+  it('rejects when the token is refused (empty body) so the store can fall back', async () => {
+    const video = player();
+    const state: YtPlayerState = {
+      videoId: 'abc',
+      tracks: [{ lang: 'en' }],
+      timedtext: SIGNED.replace('v=abc', 'v=abc'),
+    };
+    const fetch = vi.fn(async (_input: string | URL | Request) => {
+      return { ok: true, status: 200, text: async () => '' } as Response;
+    });
+    const adapter = createYoutubeAdapter(video, { ...bridgeWith(state), fetch });
+    await expect(adapter?.loadTrack()).rejects.toThrow('empty');
+  });
+
+  it('falls back to the CC button when the hook does not answer', async () => {
+    const video = player();
+    const adapter = createYoutubeAdapter(video, bridgeWith(null));
+    expect(await adapter?.detect()).toEqual({ lang: null, complete: false });
+    await expect(adapter?.loadTrack()).rejects.toThrow('hook unavailable');
+  });
+
+  it('emits a cue once the caption DOM settles, and hides/restores the native captions', async () => {
+    const video = player();
+    const adapter = createYoutubeAdapter(video, bridgeWith(null));
+    if (!adapter) throw new Error('no adapter');
+    const cues: string[] = [];
+    const off = adapter.observeCues((cue) => cues.push(cue.text));
+    const container = document.querySelector('.ytp-caption-window-container') as HTMLElement;
+    container.innerHTML = '<span class="ytp-caption-segment">hello</span>';
+    await new Promise((r) => setTimeout(r, 50));
+    container.innerHTML = '<span class="ytp-caption-segment">hello there</span>';
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cues).toEqual(['hello there']);
+    off();
+
+    adapter.suppressNative?.(true);
+    expect(container.style.visibility).toBe('hidden');
+    adapter.suppressNative?.(false);
+    expect(container.style.visibility).toBe('');
+  });
+});
