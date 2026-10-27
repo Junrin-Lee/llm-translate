@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createBilibiliAdapter,
+  parseSubtitleFile,
+  parseVideoLocation,
+  pickOriginalTrack,
+  subtitleFileUrl,
+  trackLanguage,
+} from '@/video/adapters/bilibili';
+
+const loc = (pathname: string, search = '') => ({ pathname, search });
+
+describe('parseVideoLocation', () => {
+  it('reads the BV id and the part number', () => {
+    expect(parseVideoLocation(loc('/video/BV1GJ411x7h7/'))).toEqual({
+      bvid: 'BV1GJ411x7h7',
+      page: 1,
+    });
+    expect(parseVideoLocation(loc('/video/BV1Js411o76u', '?p=2&t=10'))).toEqual({
+      bvid: 'BV1Js411o76u',
+      page: 2,
+    });
+    expect(parseVideoLocation(loc('/video/BV1Js411o76u', '?p=abc'))?.page).toBe(1);
+  });
+
+  it('returns null off a video page', () => {
+    expect(parseVideoLocation(loc('/'))).toBeNull();
+    expect(parseVideoLocation(loc('/bangumi/play/ep1'))).toBeNull();
+  });
+});
+
+describe('pickOriginalTrack / trackLanguage', () => {
+  it('prefers the uploaded track in the auto-generated language, then the auto-generated one', () => {
+    const tracks = [
+      { lan: 'en-US', subtitle_url: 'a' },
+      { lan: 'zh-CN', subtitle_url: 'b' },
+      { lan: 'ai-zh', subtitle_url: 'c' },
+    ];
+    expect(pickOriginalTrack(tracks)?.lan).toBe('zh-CN');
+    expect(pickOriginalTrack([tracks[0], tracks[2]])?.lan).toBe('ai-zh');
+  });
+
+  it('takes the first track without an auto-generated hint and null for none', () => {
+    expect(pickOriginalTrack([{ lan: 'ja', subtitle_url: 'a' }])?.lan).toBe('ja');
+    expect(pickOriginalTrack([])).toBeNull();
+  });
+
+  it('maps ai-zh to zh and leaves other tags alone', () => {
+    expect(trackLanguage({ lan: 'ai-zh', subtitle_url: '' })).toBe('zh');
+    expect(trackLanguage({ lan: 'en-US', subtitle_url: '' })).toBe('en-US');
+  });
+});
+
+describe('subtitleFileUrl', () => {
+  it('upgrades protocol-relative and plain http URLs to https', () => {
+    expect(subtitleFileUrl('//aisubtitle.hdslb.com/bfs/x.json?auth_key=1')).toBe(
+      'https://aisubtitle.hdslb.com/bfs/x.json?auth_key=1',
+    );
+    expect(subtitleFileUrl('http://aisubtitle.hdslb.com/bfs/x.json')).toBe(
+      'https://aisubtitle.hdslb.com/bfs/x.json',
+    );
+    expect(subtitleFileUrl('https://aisubtitle.hdslb.com/bfs/x.json')).toBe(
+      'https://aisubtitle.hdslb.com/bfs/x.json',
+    );
+  });
+});
+
+describe('parseSubtitleFile', () => {
+  it('reads body items in time order and skips broken ones', () => {
+    const src = JSON.stringify({
+      font_size: 0.4,
+      body: [
+        { from: 22.7, to: 26.4, content: 'You know the rules', location: 2 },
+        { from: 18.788, to: 22.475, content: ' Were no  strangers to love ' },
+        { from: 30, to: 29, content: 'ends before it starts' },
+        { from: 31, to: 32, content: '   ' },
+        { from: 'x', to: 2, content: 'bad' },
+      ],
+    });
+    expect(parseSubtitleFile(src)).toEqual([
+      { start: 18.788, end: 22.475, text: 'Were no strangers to love' },
+      { start: 22.7, end: 26.4, text: 'You know the rules' },
+    ]);
+  });
+
+  it('returns an empty list for malformed input', () => {
+    expect(parseSubtitleFile('')).toEqual([]);
+    expect(parseSubtitleFile('{}')).toEqual([]);
+  });
+});
+
+describe('createBilibiliAdapter', () => {
+  function player(): HTMLVideoElement {
+    document.body.innerHTML =
+      '<div class="bpx-player-container"><video id="v"></video>' +
+      '<div class="bpx-player-subtitle-wrap"></div></div>';
+    return document.getElementById('v') as HTMLVideoElement;
+  }
+
+  const json = (value: unknown) =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => value,
+      text: async () => JSON.stringify(value),
+    }) as Response;
+
+  function apiFetch(subtitles: unknown[], file: unknown = { body: [] }) {
+    return vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://api.bilibili.com/x/web-interface/view')) {
+        return json({ code: 0, data: { aid: 80433022, cid: 1, pages: [{ cid: 1 }, { cid: 2 }] } });
+      }
+      if (url.startsWith('https://api.bilibili.com/x/v2/dm/view')) {
+        return json({ code: 0, data: { subtitle: { subtitles } } });
+      }
+      if (url.startsWith('https://aisubtitle.hdslb.com/')) return json(file);
+      return { ok: false, status: 404, json: async () => ({}), text: async () => '' } as Response;
+    });
+  }
+
+  it('returns null off a video page', () => {
+    expect(createBilibiliAdapter(player(), { location: loc('/') })).toBeNull();
+  });
+
+  it('lists tracks through view + dm/view with the part cid, then loads the https file', async () => {
+    const fetch = apiFetch(
+      [
+        {
+          lan: 'zh-CN',
+          lan_doc: '中文（中国）',
+          subtitle_url: '//aisubtitle.hdslb.com/bfs/a.json',
+        },
+        {
+          lan: 'en-US',
+          lan_doc: 'English(US)',
+          subtitle_url: 'http://aisubtitle.hdslb.com/bfs/b.json',
+        },
+      ],
+      { body: [{ from: 1, to: 2, content: 'hi' }] },
+    );
+    const adapter = createBilibiliAdapter(player(), {
+      fetch,
+      location: loc('/video/BV1GJ411x7h7/', '?p=2'),
+    });
+    expect(await adapter?.detect()).toEqual({
+      lang: 'zh-CN',
+      label: '中文（中国）',
+      complete: true,
+    });
+    expect(await adapter?.loadTrack()).toEqual([{ start: 1, end: 2, text: 'hi' }]);
+    const urls = fetch.mock.calls.map((c) => String(c[0]));
+    expect(urls[0]).toContain('bvid=BV1GJ411x7h7');
+    expect(urls[1]).toContain('aid=80433022&oid=2&type=1');
+    expect(urls[2]).toBe('https://aisubtitle.hdslb.com/bfs/a.json');
+    // Every request is anonymous.
+    for (const call of fetch.mock.calls) expect(call[1]).toEqual({ credentials: 'omit' });
+  });
+
+  it('reports no track when the video has no subtitles', async () => {
+    const adapter = createBilibiliAdapter(player(), {
+      fetch: apiFetch([]),
+      location: loc('/video/BV1GJ411x7h7/'),
+    });
+    expect(await adapter?.detect()).toBeNull();
+  });
+
+  it('falls back to the native layer when the API is unreachable', async () => {
+    const fetch = vi.fn(async (_input: string | URL | Request) => {
+      throw new Error('offline');
+    });
+    const adapter = createBilibiliAdapter(player(), {
+      fetch,
+      location: loc('/video/BV1GJ411x7h7/'),
+    });
+    expect(await adapter?.detect()).toEqual({ lang: null, complete: false });
+    await expect(adapter?.loadTrack()).rejects.toThrow('offline');
+  });
+
+  it('emits a cue once the native caption text settles, and hides/restores the layer', async () => {
+    const video = player();
+    const adapter = createBilibiliAdapter(video, {
+      fetch: apiFetch([]),
+      location: loc('/video/BV1GJ411x7h7/'),
+    });
+    if (!adapter) throw new Error('no adapter');
+    const cues: string[] = [];
+    const off = adapter.observeCues((cue) => cues.push(cue.text));
+    const wrap = document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
+    wrap.innerHTML =
+      '<div class="bili-subtitle-x-subtitle-panel-major-group"><span>你好</span></div>' +
+      '<div class="bili-subtitle-x-subtitle-panel-minor-group"><span>hello</span></div>';
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cues).toEqual(['你好']);
+    off();
+
+    adapter.suppressNative?.(true);
+    expect(wrap.style.visibility).toBe('hidden');
+    adapter.suppressNative?.(false);
+    expect(wrap.style.visibility).toBe('');
+  });
+});

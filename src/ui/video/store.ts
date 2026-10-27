@@ -9,6 +9,7 @@ import {
   type SiteAdapter,
   type SubtitleCue,
 } from '@/video/adapter';
+import { bilibiliAdapterFactory } from '@/video/adapters/bilibili';
 import { trackAdapterFactory } from '@/video/adapters/track';
 import { youtubeAdapterFactory } from '@/video/adapters/youtube';
 import { sameLanguage } from '@/video/language';
@@ -54,7 +55,11 @@ export interface VideoState {
 }
 
 /** Site adapters in priority order; the generic one matches everywhere and comes last. */
-const FACTORIES: readonly AdapterFactory[] = [youtubeAdapterFactory, trackAdapterFactory];
+const FACTORIES: readonly AdapterFactory[] = [
+  youtubeAdapterFactory,
+  bilibiliAdapterFactory,
+  trackAdapterFactory,
+];
 /** DOM churn is coalesced before the page is probed again for a video. */
 const PROBE_DELAY_MS = 500;
 
