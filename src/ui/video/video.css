@@ -77,3 +77,36 @@
   font-family: var(--llmt-font);
   font-size: 13px;
 }
+
+/* The per-site switch, anchored to the video's top-right corner. */
+.llmt-video-toggle {
+  position: fixed;
+  z-index: 2147483646;
+  transform: translateX(-100%);
+  padding: 5px 11px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  font-family: var(--llmt-font);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 120ms ease;
+}
+
+.llmt-video-toggle:hover,
+.llmt-video-toggle:focus-visible {
+  opacity: 1;
+}
+
+.llmt-video-toggle.is-on {
+  background: var(--llmt-accent, #2563eb);
+  border-color: transparent;
+  opacity: 1;
+}
+
+.llmt-video-toggle.is-error {
+  background: rgb(176 32 32 / 0.9);
+}

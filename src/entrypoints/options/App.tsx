@@ -137,6 +137,9 @@ export function App() {
   const setDisabledSites = (sites: string[]) =>
     mutate((s) => ({ ...s, siteRules: { ...s.siteRules, disableSelection: sites } }));
 
+  const setVideoSites = (sites: string[]) =>
+    mutate((s) => ({ ...s, siteRules: { ...s.siteRules, videoSubtitles: sites } }));
+
   const setPrompts = (prompts: PromptOverrides) => mutate((s) => ({ ...s, prompts }));
 
   const { providers, models, defaults } = settings;
@@ -255,8 +258,10 @@ export function App() {
             <GeneralPanel
               general={settings.general}
               disabledSites={settings.siteRules.disableSelection}
+              videoSites={settings.siteRules.videoSubtitles ?? []}
               onGeneral={setGeneral}
               onDisabledSites={setDisabledSites}
+              onVideoSites={setVideoSites}
             />
           )}
 

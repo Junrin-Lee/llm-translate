@@ -228,6 +228,19 @@ describe('import/export', () => {
     expect(restored.prompts.videoBatch).toBeUndefined();
   });
 
+  it('keeps the remembered video-subtitle sites through a round-trip and omits an empty list', async () => {
+    const base = settings(['m1'], { global: 'm1' });
+    const s: AppSettings = {
+      ...base,
+      siteRules: { ...base.siteRules, videoSubtitles: ['www.youtube.com'] },
+    };
+    await importSettings(exportSettings(s, true));
+    expect((await getSettings()).siteRules.videoSubtitles).toEqual(['www.youtube.com']);
+
+    await importSettings(exportSettings(base, true));
+    expect((await getSettings()).siteRules.videoSubtitles).toBeUndefined();
+  });
+
   it('drops a selection search toggle that is not a boolean', async () => {
     const base = settings(['m1'], { global: 'm1' });
     const bad = { ...base, general: { ...base.general, selectionSearch: 'yes' } };

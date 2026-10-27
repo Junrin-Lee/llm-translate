@@ -142,6 +142,8 @@ export function normalizeSettings(parsed: unknown): AppSettings {
     autoTranslate: toStringArray(siteRaw.autoTranslate),
     disableSelection: toStringArray(siteRaw.disableSelection),
   };
+  const videoSubtitles = toStringArray(siteRaw.videoSubtitles);
+  if (videoSubtitles.length > 0) siteRules.videoSubtitles = videoSubtitles;
 
   const promptsRaw = isRecord(source.prompts) ? source.prompts : {};
   const prompts: AppSettings['prompts'] = {};

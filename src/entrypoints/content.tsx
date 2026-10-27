@@ -9,6 +9,7 @@ import { maybeAutoTranslate } from '@/ui/page/store';
 import { SelectionApp } from '@/ui/selection/SelectionApp';
 import { setupVideoTranslation } from '@/ui/video/controller';
 import { VideoOverlay } from '@/ui/video/VideoOverlay';
+import { VideoToggle } from '@/ui/video/VideoToggle';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -37,6 +38,7 @@ export default defineContentScript({
             <PageToolbar />
             <ImageCaptureApp />
             <VideoOverlay />
+            <VideoToggle />
           </>,
         );
         return root;

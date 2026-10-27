@@ -40,6 +40,8 @@ export interface SiteRules {
   autoTranslate: string[];
   /** Domains where the selection icon is suppressed. */
   disableSelection: string[];
+  /** Domains where Video Subtitle Translation stays switched on (ADR-0008). Unset means none. */
+  videoSubtitles?: string[];
 }
 
 export interface PromptOverrides {

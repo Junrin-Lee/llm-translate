@@ -1,7 +1,8 @@
 import { runRpc } from '@/messaging/port-client';
 import type { VideoCueItem } from '@/messaging/protocol';
-import { getSettings, watchSettings } from '@/storage';
-import type { PageMode } from '@/storage/schema';
+import { getSettings, updateSettings, watchSettings } from '@/storage';
+import type { AppSettings, PageMode } from '@/storage/schema';
+import { installHistoryPatch, LOCATION_EVENT } from '@/ui/page/store';
 import {
   type AdapterFactory,
   findAdapter,
@@ -9,6 +10,7 @@ import {
   type SubtitleCue,
 } from '@/video/adapter';
 import { trackAdapterFactory } from '@/video/adapters/track';
+import { sameLanguage } from '@/video/language';
 import {
   createLiveTranslator,
   createWindowTranslator,
@@ -20,13 +22,13 @@ import {
 export type VideoStatus =
   /** Not running. */
   | 'idle'
-  /** Looking for a video and a track. */
+  /** Loading the track before the overlay goes up. */
   | 'detecting'
   /** Overlay up, translating ahead of the playhead. */
   | 'active'
   /** Overlay up, but the last batch failed; originals still show. */
   | 'error'
-  /** The page has no video with a usable track. */
+  /** Asked to start, but the page has no video with a usable track. */
   | 'unavailable';
 
 export interface ShownCue {
@@ -37,9 +39,14 @@ export interface ShownCue {
 export interface VideoState {
   status: VideoStatus;
   mode: PageMode;
+  /**
+   * A video with a subtitle track in another language than the target is on the
+   * page, so the toggle is shown. Independent of whether translation runs.
+   */
+  available: boolean;
   /** Cues under the playhead right now, with translations where available. */
   shown: ShownCue[];
-  /** Where the video is on screen, so the overlay can sit on it. */
+  /** Where the video is on screen, so the toggle and overlay can sit on it. */
   rect: { left: number; top: number; width: number; height: number } | null;
   /** Message of the last failure, when status is 'error'. */
   error?: string;
@@ -47,10 +54,20 @@ export interface VideoState {
 
 /** Site adapters in priority order; the generic one matches everywhere and comes last. */
 const FACTORIES: readonly AdapterFactory[] = [trackAdapterFactory];
+/** DOM churn is coalesced before the page is probed again for a video. */
+const PROBE_DELAY_MS = 500;
 
-let state: VideoState = { status: 'idle', mode: 'bilingual', shown: [], rect: null };
+let state: VideoState = {
+  status: 'idle',
+  mode: 'bilingual',
+  available: false,
+  shown: [],
+  rect: null,
+};
 const listeners = new Set<() => void>();
 
+let settings: AppSettings | null = null;
+let candidate: SiteAdapter | null = null;
 let adapter: SiteAdapter | null = null;
 let cues: SubtitleCue[] = [];
 const translations = new Map<string, string>();
@@ -58,10 +75,12 @@ let windowTranslator: WindowTranslator | null = null;
 let liveTranslator: LiveTranslator | null = null;
 let liveShown: SubtitleCue[] = [];
 let detach: (() => void)[] = [];
-let targetLang = 'zh-CN';
-let unwatchSettings: (() => void) | null = null;
+let watching = false;
+let probeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
+const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
+const rememberedSites = () => settings?.siteRules.videoSubtitles ?? [];
 
 function setState(patch: Partial<VideoState>): void {
   state = { ...state, ...patch };
@@ -81,7 +100,13 @@ export function getState(): VideoState {
 
 const translate: TranslateCuesFn = async (items, context, signal) => {
   const event = await runRpc(
-    { kind: 'translate-video', feature: 'video', cues: items, context, vars: { targetLang } },
+    {
+      kind: 'translate-video',
+      feature: 'video',
+      cues: items,
+      context,
+      vars: { targetLang: targetLang() },
+    },
     65_000,
     signal,
   );
@@ -97,15 +122,20 @@ function rectOf(video: HTMLVideoElement): VideoState['rect'] {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
-/** Recompute what the overlay shows for the current playhead. */
+/** Recompute the overlay for the current playhead (and the rect for both overlay and toggle). */
 function refresh(): void {
-  if (!adapter) return;
-  const time = adapter.video.currentTime;
+  const video = (adapter ?? candidate)?.video;
+  if (!video) return;
+  if (!adapter) {
+    setState({ rect: rectOf(video) });
+    return;
+  }
+  const time = video.currentTime;
   const active = windowTranslator
     ? cues.filter((c) => c.start <= time && time < c.end)
     : liveShown.filter((c) => c.start <= time && time < c.end);
   setState({
-    rect: rectOf(adapter.video),
+    rect: rectOf(video),
     shown: active.map((cue) => ({ cue, translation: translations.get(keyOf(cue)) })),
   });
 }
@@ -123,26 +153,84 @@ function listen<K extends keyof HTMLVideoElementEventMap>(
   detach.push(() => video.removeEventListener(type, handler));
 }
 
+/**
+ * Look for a video with a subtitle track not already in the target language.
+ * Runs on load and after DOM or URL changes; it reads attributes only and never
+ * starts a translation on its own unless this site was switched on before.
+ */
+async function probe(): Promise<void> {
+  if (adapter) return;
+  const found = findAdapter(FACTORIES, document, location);
+  const info = found ? await found.detect() : null;
+  const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
+  candidate = available ? found : null;
+  setState({ available, rect: candidate ? rectOf(candidate.video) : null });
+  if (available && rememberedSites().includes(location.hostname)) void start();
+}
+
+function scheduleProbe(): void {
+  if (probeTimer) clearTimeout(probeTimer);
+  probeTimer = setTimeout(() => {
+    probeTimer = null;
+    void probe();
+  }, PROBE_DELAY_MS);
+}
+
+/**
+ * Passive setup for the content script: load settings, probe for a video, keep
+ * probing as the page changes, and keep the rect fresh while a video is known.
+ */
+export async function watch(): Promise<void> {
+  if (watching) return;
+  watching = true;
+  settings = await getSettings();
+  setState({ mode: settings.general.pageMode });
+  watchSettings((next) => {
+    settings = next;
+    setState({ mode: next.general.pageMode });
+    if (!adapter) scheduleProbe();
+  });
+
+  installHistoryPatch();
+  window.addEventListener(LOCATION_EVENT, () => {
+    // A SPA moved to another video: whatever ran belongs to the old one.
+    if (adapter) stop();
+    scheduleProbe();
+  });
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches('video, track') || node.querySelector('video, track')) {
+          scheduleProbe();
+          return;
+        }
+      }
+    }
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  const onLayout = () => refresh();
+  window.addEventListener('resize', onLayout);
+  window.addEventListener('scroll', onLayout, true);
+
+  await probe();
+}
+
 /** Start on this page's main video. No-op while already running. */
 export async function start(): Promise<void> {
   if (state.status !== 'idle' && state.status !== 'unavailable') return;
   setState({ status: 'detecting', error: undefined });
+  settings ??= await getSettings();
 
-  const settings = await getSettings();
-  targetLang = settings.general.targetLang;
-  setState({ mode: settings.general.pageMode });
-  unwatchSettings = watchSettings((next) => {
-    targetLang = next.general.targetLang;
-    setState({ mode: next.general.pageMode });
-  });
-
-  adapter = findAdapter(FACTORIES, document, location);
-  const info = adapter ? await adapter.detect() : null;
-  if (!adapter || !info) {
+  const found = candidate ?? findAdapter(FACTORIES, document, location);
+  const info = found ? await found.detect() : null;
+  if (!found || !info) {
     cleanup();
     setState({ status: 'unavailable' });
     return;
   }
+  adapter = found;
 
   const video = adapter.video;
   adapter.suppressNative?.(true);
@@ -154,14 +242,9 @@ export async function start(): Promise<void> {
     windowTranslator?.seek(video.currentTime);
     refresh();
   });
-  const onLayout = () => refresh();
-  window.addEventListener('resize', onLayout);
-  window.addEventListener('scroll', onLayout, true);
-  detach.push(() => window.removeEventListener('resize', onLayout));
-  detach.push(() => window.removeEventListener('scroll', onLayout, true));
 
   const recover = () => {
-    if (state.status === 'error') setState({ status: 'active', error: undefined });
+    if (getState().status === 'error') setState({ status: 'active', error: undefined });
   };
 
   if (info.complete) {
@@ -225,16 +308,32 @@ function cleanup(): void {
   cues = [];
   liveShown = [];
   translations.clear();
-  unwatchSettings?.();
-  unwatchSettings = null;
 }
 
 export function stop(): void {
   cleanup();
-  setState({ status: 'idle', shown: [], rect: null, error: undefined });
+  setState({ status: 'idle', shown: [], error: undefined });
+}
+
+/**
+ * The toggle: remember the choice for this domain, then start or stop. The
+ * remembered list is what makes the next video on the same site start on its own.
+ */
+export async function setEnabled(on: boolean): Promise<void> {
+  settings ??= await getSettings();
+  const host = location.hostname;
+  const current = rememberedSites();
+  const has = current.includes(host);
+  const next = on ? (has ? current : [...current, host]) : current.filter((h) => h !== host);
+  if (next !== current) {
+    settings = { ...settings, siteRules: { ...settings.siteRules, videoSubtitles: next } };
+    await updateSettings({ siteRules: settings.siteRules });
+  }
+  if (on) await start();
+  else stop();
 }
 
 export function toggle(): void {
-  if (state.status === 'idle' || state.status === 'unavailable') void start();
-  else stop();
+  const running = state.status !== 'idle' && state.status !== 'unavailable';
+  void setEnabled(!running);
 }

@@ -46,16 +46,22 @@ test('the video fixture serves a playable clip whose <track> loads its cues', as
   }
 });
 
-test('video subtitle translation overlays translated cues as the clip plays', async () => {
+test('the toggle appears over a video whose track is not in the target language, and runs translation', async () => {
   const ext = await launchWithExtension();
   try {
     await seedSettings(ext);
     const page = await ext.context.newPage();
     const url = `${BASE_URL}/fixtures/video.html`;
     await page.goto(url);
-    await page.waitForFunction(() => document.querySelector('llm-translate-ui') !== null);
 
-    await toggleVideo(ext, url);
+    // Off by default: the toggle is there, the overlay is not.
+    const toggle = page.locator('.llmt-video-toggle');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.llmt-video')).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
 
     // Bilingual: the original line and its [[MT]] translation, over the video.
@@ -71,7 +77,7 @@ test('video subtitle translation overlays translated cues as the clip plays', as
     expect(
       await page.evaluate(() => (document.getElementById('subs') as HTMLTrackElement).track.mode),
     ).toBe('hidden');
-    await toggleVideo(ext, url);
+    await toggle.click();
     await expect(overlay).toHaveCount(0);
     expect(
       await page.evaluate(() => (document.getElementById('subs') as HTMLTrackElement).track.mode),
@@ -81,7 +87,53 @@ test('video subtitle translation overlays translated cues as the clip plays', as
   }
 });
 
-test('replace mode shows the translation alone', async () => {
+test('switching the toggle on is remembered for the site and starts on its own next time', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const page = await ext.context.newPage();
+    const url = `${BASE_URL}/fixtures/video.html`;
+    await page.goto(url);
+    await page.locator('.llmt-video-toggle').click();
+    await expect(page.locator('.llmt-video-toggle')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.reload();
+    await expect(page.locator('.llmt-video-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
+    await expect(page.locator('.llmt-video__translation').first()).toContainText('[[MT]]');
+
+    // The settings page lists the site; switching off removes it again.
+    const options = await ext.context.newPage();
+    await options.goto(`chrome-extension://${ext.extensionId}/options.html#translation`);
+    await expect(options.locator('.sitelist__host', { hasText: 'localhost' })).toBeVisible();
+    await options.close();
+
+    await page.locator('.llmt-video-toggle').click();
+    await page.reload();
+    await expect(page.locator('.llmt-video-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.llmt-video')).toHaveCount(0);
+  } finally {
+    await ext.context.close();
+  }
+});
+
+test('no toggle when the track is already in the target language', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext, {
+      general: { targetLang: 'en', selectionTrigger: 'icon', pageMode: 'bilingual', uiLang: 'en' },
+    });
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    await page.waitForFunction(() => document.querySelector('llm-translate-ui') !== null);
+    await page.waitForTimeout(800);
+    await expect(page.locator('.llmt-video-toggle')).toHaveCount(0);
+  } finally {
+    await ext.context.close();
+  }
+});
+
+test('the translate-video message still toggles it, and replace mode shows the translation alone', async () => {
   const ext = await launchWithExtension();
   try {
     await seedSettings(ext, {

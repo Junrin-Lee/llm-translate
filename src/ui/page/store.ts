@@ -35,7 +35,7 @@ export interface PageState {
 const ROOT_MARGIN = '600px 0px';
 const FLUSH_DELAY_MS = 150;
 const RESCAN_DELAY_MS = 300;
-const LOCATION_EVENT = 'llmt:locationchange';
+export const LOCATION_EVENT = 'llmt:locationchange';
 
 let state: PageState = { status: 'idle', done: 0, total: 0, mode: 'bilingual', errors: 0 };
 const listeners = new Set<() => void>();
@@ -193,7 +193,7 @@ function onMutation(mutations: MutationRecord[]): void {
   }
 }
 
-function installHistoryPatch(): void {
+export function installHistoryPatch(): void {
   if (historyPatched) return;
   historyPatched = true;
   const fire = () => window.dispatchEvent(new Event(LOCATION_EVENT));

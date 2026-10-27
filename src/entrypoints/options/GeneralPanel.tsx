@@ -7,8 +7,10 @@ import type { GeneralSettings, SelectionTrigger, UiLang } from '@/storage/schema
 interface Props {
   general: GeneralSettings;
   disabledSites: string[];
+  videoSites: string[];
   onGeneral: (patch: Partial<GeneralSettings>) => void;
   onDisabledSites: (sites: string[]) => void;
+  onVideoSites: (sites: string[]) => void;
 }
 
 const TRIGGERS: Array<{ value: SelectionTrigger; labelKey: MessageKey; hintKey: MessageKey }> = [
@@ -26,15 +28,15 @@ function toHostname(input: string): string {
     .toLowerCase();
 }
 
-export function GeneralPanel({ general, disabledSites, onGeneral, onDisabledSites }: Props) {
+export function GeneralPanel({
+  general,
+  disabledSites,
+  videoSites,
+  onGeneral,
+  onDisabledSites,
+  onVideoSites,
+}: Props) {
   const t = useT();
-  const [siteInput, setSiteInput] = useState('');
-
-  const addSite = () => {
-    const host = toHostname(siteInput);
-    if (host && !disabledSites.includes(host)) onDisabledSites([...disabledSites, host]);
-    setSiteInput('');
-  };
 
   const languageOptions = LANGUAGES.some((l) => l.code === general.targetLang)
     ? LANGUAGES
@@ -100,44 +102,78 @@ export function GeneralPanel({ general, disabledSites, onGeneral, onDisabledSite
         </span>
       </label>
 
-      <div className="field">
-        <span className="field__label">{t('genDisableSites')}</span>
-        <div className="field__row">
-          <input
-            className="field__input mono"
-            value={siteInput}
-            placeholder="example.com"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setSiteInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                addSite();
-              }
-            }}
-          />
-          <button type="button" className="btn btn--ghost" onClick={addSite}>
-            {t('actionAdd')}
-          </button>
-        </div>
-        {disabledSites.length > 0 && (
-          <ul className="sitelist">
-            {disabledSites.map((site) => (
-              <li key={site} className="sitelist__item">
-                <span className="sitelist__host">{site}</span>
-                <button
-                  type="button"
-                  className="btn btn--danger-ghost"
-                  onClick={() => onDisabledSites(disabledSites.filter((s) => s !== site))}
-                >
-                  {t('actionRemove')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+      <SiteList labelKey="genDisableSites" sites={disabledSites} onChange={onDisabledSites} />
+      <SiteList
+        labelKey="genVideoSites"
+        hintKey="genVideoSitesHint"
+        sites={videoSites}
+        onChange={onVideoSites}
+      />
+    </div>
+  );
+}
+
+/** One editable hostname list; Enter or the Add button appends, Remove drops. */
+function SiteList({
+  labelKey,
+  hintKey,
+  sites,
+  onChange,
+}: {
+  labelKey: MessageKey;
+  hintKey?: MessageKey;
+  sites: string[];
+  onChange: (sites: string[]) => void;
+}) {
+  const t = useT();
+  const [input, setInput] = useState('');
+
+  function add() {
+    const host = toHostname(input);
+    if (!host || sites.includes(host)) return;
+    onChange([...sites, host]);
+    setInput('');
+  }
+
+  return (
+    <div className="field">
+      <span className="field__label">{t(labelKey)}</span>
+      {hintKey && <span className="field__hint">{t(hintKey)}</span>}
+      <div className="field__row">
+        <input
+          className="field__input mono"
+          value={input}
+          placeholder="example.com"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button type="button" className="btn btn--ghost" onClick={add}>
+          {t('actionAdd')}
+        </button>
       </div>
+      {sites.length > 0 && (
+        <ul className="sitelist">
+          {sites.map((site) => (
+            <li key={site} className="sitelist__item">
+              <span className="sitelist__host">{site}</span>
+              <button
+                type="button"
+                className="btn btn--danger-ghost"
+                onClick={() => onChange(sites.filter((s) => s !== site))}
+              >
+                {t('actionRemove')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
