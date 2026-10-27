@@ -145,6 +145,8 @@ function refresh(): void {
     setState({ rect: rectOf(video) });
     return;
   }
+  // Players build their caption layer late; hiding is idempotent, so ask again.
+  adapter.suppressNative?.(true);
   const time = video.currentTime;
   const active = windowTranslator
     ? cues.filter((c) => c.start <= time && time < c.end)
@@ -156,7 +158,9 @@ function refresh(): void {
 }
 
 function onError(error: unknown): void {
-  setState({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn('[llm-translate] video subtitles:', message);
+  setState({ status: 'error', error: message });
 }
 
 function listen<K extends keyof HTMLVideoElementEventMap>(
@@ -347,14 +351,23 @@ export async function start(): Promise<void> {
 
     if (info.complete) {
       // The whole-track read failed, most likely a page-load race (the player
-      // ignored our CC nudge). Try once more when playback is under way and,
-      // if it works, trade the cue-by-cue path for the window.
+      // ignored our CC nudge). Retry a few times as playback goes on, driven by
+      // timeupdate so it works whether or not the video was already playing,
+      // and trade the cue-by-cue path for the window as soon as one succeeds.
       const current = adapter;
+      const ladder = [2000, 8000, 20000];
+      const failedAt = Date.now();
+      let attempt = 0;
+      let retrying = false;
       const retryWholeTrack = async () => {
-        video.removeEventListener('playing', retryWholeTrack);
+        if (retrying || attempt >= ladder.length) return;
+        if (Date.now() - failedAt < ladder[attempt]) return;
+        retrying = true;
+        attempt += 1;
         try {
           const track = await current.loadTrack();
           if (adapter !== current || track.length === 0) return;
+          video.removeEventListener('timeupdate', retryWholeTrack);
           stopObserving();
           live.dispose();
           liveTranslator = null;
@@ -362,12 +375,14 @@ export async function start(): Promise<void> {
           startWindow(track);
           recover();
           refresh();
-        } catch {
-          // Stay on the cue-by-cue path.
+        } catch (error) {
+          console.warn('[llm-translate] video subtitles: whole-track retry failed:', error);
+        } finally {
+          retrying = false;
         }
       };
-      video.addEventListener('playing', retryWholeTrack);
-      detach.push(() => video.removeEventListener('playing', retryWholeTrack));
+      video.addEventListener('timeupdate', retryWholeTrack);
+      detach.push(() => video.removeEventListener('timeupdate', retryWholeTrack));
     }
   }
 

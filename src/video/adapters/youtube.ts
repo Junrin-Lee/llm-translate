@@ -211,7 +211,9 @@ export function createYoutubeAdapter(
     suppressNative(on: boolean): void {
       const container = captionContainer();
       if (on) {
-        if (container) {
+        // The caption layer is built after the player; callers ask again on
+        // every refresh, so a missing container now is not a problem.
+        if (container && container.style.visibility !== 'hidden') {
           container.style.visibility = 'hidden';
           hiddenNative = true;
         }
