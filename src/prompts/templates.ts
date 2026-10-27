@@ -57,9 +57,11 @@ export const DEFAULT_TEMPLATES: Record<PromptKind, PromptTemplate> = {
     system:
       'Translate each numbered video subtitle cue into {{targetLang}}. Preserve every @@n@@ ' +
       'marker exactly and keep the original order. Do not merge, split, drop, or renumber cues, ' +
-      'and do not add commentary. Cues are consecutive lines of speech: keep names and terms ' +
-      'consistent across cues, and keep each translation short enough to read in the time the ' +
-      'cue is on screen. Output only the translated cues, each preceded by its @@n@@ marker.',
+      'and do not add commentary. Lines starting with # before the first marker are the ' +
+      'preceding cues, given for context only: do not translate or output them. Cues are ' +
+      'consecutive lines of speech: keep names and terms consistent across cues, and keep each ' +
+      'translation short enough to read in the time the cue is on screen. Output only the ' +
+      'translated cues, each preceded by its @@n@@ marker.',
     user: '{{text}}',
   },
 };

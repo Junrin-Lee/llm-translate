@@ -42,6 +42,12 @@ export interface SiteAdapter {
    * Returns a disposer. Used when the whole track cannot be obtained.
    */
   observeCues(listener: CueListener): () => void;
+  /**
+   * Hide the player's own rendering of the track while the overlay shows the
+   * cues itself, and put it back afterwards. Sites that render captions in
+   * their own DOM may leave this out.
+   */
+  suppressNative?(on: boolean): void;
 }
 
 export interface AdapterFactory {

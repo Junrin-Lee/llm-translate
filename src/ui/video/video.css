@@ -1,0 +1,79 @@
+/* Video Subtitle Translation overlay (ADR-0008). Sits on the video's
+   viewport rect; pointer events pass through so the player stays usable. */
+.llmt-video {
+  position: fixed;
+  z-index: 2147483645;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 0 24px 6%;
+  box-sizing: border-box;
+  font-family: var(--llmt-font);
+}
+
+.llmt-video__cues {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 90%;
+}
+
+.llmt-video__cue {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.llmt-video__original,
+.llmt-video__translation {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  line-height: 1.35;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+  white-space: pre-wrap;
+}
+
+.llmt-video__original {
+  font-size: clamp(13px, 1.6vw, 20px);
+  opacity: 0.85;
+}
+
+.llmt-video__translation {
+  font-size: clamp(15px, 2vw, 26px);
+  font-weight: 600;
+}
+
+.llmt-video__error {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  pointer-events: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(176 32 32 / 0.9);
+  color: #fff;
+  font-size: 12px;
+}
+
+.llmt-video-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483646;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--llmt-surface);
+  color: var(--llmt-text);
+  border: 1px solid var(--llmt-border);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-family: var(--llmt-font);
+  font-size: 13px;
+}

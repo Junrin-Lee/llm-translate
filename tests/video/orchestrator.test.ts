@@ -1,0 +1,207 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SubtitleCue } from '@/video/adapter';
+import {
+  type CueItem,
+  createLiveTranslator,
+  createWindowTranslator,
+  type TranslateCuesFn,
+} from '@/video/orchestrator';
+
+/** One cue every 10 s, `count` of them. */
+function track(count: number): SubtitleCue[] {
+  return Array.from({ length: count }, (_, i) => ({
+    start: i * 10,
+    end: i * 10 + 8,
+    text: `cue ${i}`,
+  }));
+}
+
+/** A translate stub that records each call and answers `[[MT]] <text>` for every id. */
+function stub(fail: (call: number) => boolean = () => false) {
+  const calls: Array<{ cues: CueItem[]; context: string[] }> = [];
+  const translate: TranslateCuesFn = vi.fn(async (cues: CueItem[], context: string[]) => {
+    calls.push({ cues, context });
+    if (fail(calls.length)) throw new Error('boom');
+    return new Map(cues.map((c) => [c.id, `[[MT]] ${c.text}`]));
+  });
+  return { calls, translate };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('createWindowTranslator', () => {
+  it('translates only the cues inside the window ahead of the playhead, in batches', async () => {
+    const { calls, translate } = stub();
+    const translated: Array<[number, string]> = [];
+    const w = createWindowTranslator({
+      cues: track(100), // 1000 s of cues
+      translate,
+      windowSeconds: 180,
+      batchSize: 10,
+      onTranslated: (i, t) => translated.push([i, t]),
+      onError: () => {},
+    });
+    w.tick(0);
+    await flush();
+    await flush();
+    await flush();
+    // 0..180 s covers cues 0–18 (cue 18 starts at 180): two batches of 10 and 9.
+    expect(calls.map((c) => c.cues.length)).toEqual([10, 9]);
+    expect(translated).toHaveLength(19);
+    expect(translated[0]).toEqual([0, '[[MT]] cue 0']);
+    w.dispose();
+  });
+
+  it('sends the preceding cues as context and nothing for the first batch', async () => {
+    const { calls, translate } = stub();
+    const w = createWindowTranslator({
+      cues: track(6),
+      translate,
+      batchSize: 3,
+      contextSize: 2,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0);
+    await flush();
+    await flush();
+    expect(calls[0].context).toEqual([]);
+    expect(calls[1].context).toEqual(['cue 1', 'cue 2']);
+    w.dispose();
+  });
+
+  it('keeps one request in flight and continues from the playhead after a seek', async () => {
+    const first: { resolve?: (m: Map<number, string>) => void } = {};
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = async (cues) => {
+      calls.push(cues);
+      if (calls.length === 1) {
+        return new Promise((r) => {
+          first.resolve = r;
+        });
+      }
+      return new Map(cues.map((c) => [c.id, `[[MT]] ${c.text}`]));
+    };
+    const w = createWindowTranslator({
+      cues: track(100),
+      translate,
+      windowSeconds: 30,
+      batchSize: 2,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0);
+    w.tick(5);
+    w.seek(500); // jump far ahead while the first batch is still pending
+    expect(calls).toHaveLength(1);
+    first.resolve?.(new Map());
+    await flush();
+    await flush();
+    await flush();
+    // The next batch starts at the new playhead (cue 50), not where the old window left off.
+    expect(calls[1][0].id).toBe(50);
+    w.dispose();
+  });
+
+  it('marks a failed batch and does not retry it on timeupdate, but does after a seek', async () => {
+    const { calls, translate } = stub((n) => n === 1);
+    const errors: unknown[] = [];
+    const w = createWindowTranslator({
+      cues: track(3),
+      translate,
+      batchSize: 10,
+      onTranslated: () => {},
+      onError: (e) => errors.push(e),
+    });
+    w.tick(0);
+    await flush();
+    expect(errors).toHaveLength(1);
+    w.tick(1);
+    await flush();
+    expect(calls).toHaveLength(1);
+    w.seek(0);
+    await flush();
+    expect(calls).toHaveLength(2);
+    w.dispose();
+  });
+
+  it('treats a cue the model dropped as failed rather than looping on it', async () => {
+    const translate: TranslateCuesFn = async (cues) =>
+      new Map(cues.filter((c) => c.id !== 1).map((c) => [c.id, `[[MT]] ${c.text}`]));
+    const spy = vi.fn(translate);
+    const w = createWindowTranslator({
+      cues: track(3),
+      translate: spy,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0);
+    await flush();
+    w.tick(1);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    w.dispose();
+  });
+
+  it('ignores results that arrive after dispose', async () => {
+    const late: { resolve?: (m: Map<number, string>) => void } = {};
+    const translate: TranslateCuesFn = () =>
+      new Promise((r) => {
+        late.resolve = r;
+      });
+    const onTranslated = vi.fn();
+    const w = createWindowTranslator({
+      cues: track(2),
+      translate,
+      onTranslated,
+      onError: () => {},
+    });
+    w.tick(0);
+    w.dispose();
+    late.resolve?.(new Map([[0, 'late']]));
+    await flush();
+    expect(onTranslated).not.toHaveBeenCalled();
+  });
+});
+
+describe('createLiveTranslator', () => {
+  it('translates cues one at a time in arrival order with the recent cues as context', async () => {
+    const { calls, translate } = stub();
+    const out: string[] = [];
+    const live = createLiveTranslator({
+      translate,
+      contextSize: 2,
+      onTranslated: (_cue, text) => out.push(text),
+      onError: () => {},
+    });
+    const [a, b, c] = track(3);
+    live.push(a);
+    live.push(b);
+    live.push(c);
+    await flush();
+    await flush();
+    await flush();
+    expect(out).toEqual(['[[MT]] cue 0', '[[MT]] cue 1', '[[MT]] cue 2']);
+    expect(calls.map((x) => x.context)).toEqual([[], ['cue 0'], ['cue 0', 'cue 1']]);
+    live.dispose();
+  });
+
+  it('reports a failure and keeps going with the next cue', async () => {
+    const { translate } = stub((n) => n === 1);
+    const out: string[] = [];
+    const errors: unknown[] = [];
+    const live = createLiveTranslator({
+      translate,
+      onTranslated: (_cue, text) => out.push(text),
+      onError: (e) => errors.push(e),
+    });
+    const [a, b] = track(2);
+    live.push(a);
+    live.push(b);
+    await flush();
+    await flush();
+    expect(errors).toHaveLength(1);
+    expect(out).toEqual(['[[MT]] cue 1']);
+    live.dispose();
+  });
+});

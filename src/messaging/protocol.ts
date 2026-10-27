@@ -1,6 +1,12 @@
 import type { ImageAttachment, LlmErrorCode, TokenUsage } from '@/llm/types';
 import type { PromptVars } from '@/prompts';
 
+/** One subtitle cue in a translate-video request or reply. */
+export interface VideoCueItem {
+  id: number;
+  text: string;
+}
+
 /** Long-lived port name used by content/options to reach the background. */
 export const TRANSLATE_PORT = 'llm-translate';
 
@@ -32,6 +38,18 @@ export type BgRequest =
       vars: Omit<PromptVars, 'text'>;
     }
   | {
+      /**
+       * Video Subtitle Translation: a batch of cues plus the few preceding cues
+       * as context. Each cue is cached on its own text so scrubbing back costs
+       * nothing (ADR-0008).
+       */
+      kind: 'translate-video';
+      feature: 'video';
+      cues: VideoCueItem[];
+      context: string[];
+      vars: Omit<PromptVars, 'text'>;
+    }
+  | {
       kind: 'translate-image';
       feature: 'image';
       /** Cropped & downscaled by the UI before it reaches the background. */
@@ -49,6 +67,8 @@ export type ContentMessage =
   | { type: 'open-selection-panel' }
   | { type: 'translate-page' }
   | { type: 'get-page-status' }
+  /** Toggle Video Subtitle Translation on the page's main video. */
+  | { type: 'translate-video' }
   | {
       /** Start in-place Screenshot Translation over a frozen capture of this tab. */
       type: 'open-image-capture';
@@ -67,6 +87,7 @@ export type TabMessage =
 export type BgEvent =
   | { type: 'delta'; text: string }
   | { type: 'batch-result'; text: string }
+  | { type: 'video-result'; cues: VideoCueItem[] }
   | { type: 'done'; usage?: TokenUsage }
   | { type: 'models'; models: string[] }
   | {

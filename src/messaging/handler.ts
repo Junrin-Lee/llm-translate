@@ -11,8 +11,9 @@ import {
   resolveForProvider,
   type TranslateFeature,
 } from '@/storage/schema';
+import { decodeBatch, encodeBatch } from '@/translator/batch';
 import { cacheKey, type TranslationCache } from '@/translator/cache';
-import type { BgEvent, BgRequest } from './protocol';
+import type { BgEvent, BgRequest, VideoCueItem } from './protocol';
 
 export interface HandlerDeps {
   getSettings: () => Promise<AppSettings>;
@@ -142,6 +143,59 @@ export async function handleRequest(
         );
         await deps.pageCache?.set(key, result.text);
         emit({ type: 'batch-result', text: result.text });
+        return;
+      }
+      case 'translate-video': {
+        const settings = await deps.getSettings();
+        const profile = await deps.resolveProfile('video');
+        if (!profile) {
+          emit({ type: 'error', code: 'not_found', message: 'No provider configured' });
+          return;
+        }
+        // One cache entry per cue (not per batch), so a cue already translated
+        // in any earlier batch or session is served without a request.
+        const version = renderPrompt(
+          'videoBatch',
+          { ...req.vars, text: '' },
+          settings.prompts,
+        ).version;
+        const keyFor = (text: string) =>
+          cacheKey({
+            protocol: profile.protocol,
+            model: profile.model,
+            promptVersion: version,
+            targetLang: req.vars.targetLang,
+            kind: 'videoCue',
+            text,
+          });
+        const results: VideoCueItem[] = [];
+        const misses: VideoCueItem[] = [];
+        for (const cue of req.cues) {
+          const hit = await deps.pageCache?.get(keyFor(cue.text));
+          if (hit != null) results.push({ id: cue.id, text: hit });
+          else misses.push(cue);
+        }
+        if (misses.length > 0) {
+          // Preceding cues ride along as '#' lines before the first marker; the
+          // prompt tells the model they are context only, and decodeBatch
+          // ignores anything before the first marker anyway.
+          const context = req.context.map((line) => `# ${line}`).join('\n');
+          const text = context ? `${context}\n\n${encodeBatch(misses)}` : encodeBatch(misses);
+          const rendered = renderPrompt('videoBatch', { ...req.vars, text }, settings.prompts);
+          const client = deps.createClient(profile);
+          const result = await client.complete(
+            { system: rendered.system, user: rendered.user, model: profile.model },
+            signal,
+          );
+          const decoded = decodeBatch(result.text);
+          for (const cue of misses) {
+            const translated = decoded.get(cue.id);
+            if (!translated) continue;
+            results.push({ id: cue.id, text: translated });
+            await deps.pageCache?.set(keyFor(cue.text), translated);
+          }
+        }
+        emit({ type: 'video-result', cues: results });
         return;
       }
       case 'translate-image': {

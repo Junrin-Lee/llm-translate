@@ -1,11 +1,14 @@
 import './selection.css';
 import '@/ui/image/image.css';
+import '@/ui/video/video.css';
 import ReactDOM from 'react-dom/client';
 import { ImageCaptureApp } from '@/ui/image/ImageCaptureApp';
 import { setupPageTranslation } from '@/ui/page/controller';
 import { PageToolbar } from '@/ui/page/PageToolbar';
 import { maybeAutoTranslate } from '@/ui/page/store';
 import { SelectionApp } from '@/ui/selection/SelectionApp';
+import { setupVideoTranslation } from '@/ui/video/controller';
+import { VideoOverlay } from '@/ui/video/VideoOverlay';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -15,6 +18,7 @@ export default defineContentScript({
     // Full-page translation runs against the light DOM, separate from the
     // Shadow-DOM selection UI below.
     setupPageTranslation();
+    setupVideoTranslation();
     void maybeAutoTranslate();
 
     const ui = await createShadowRootUi(ctx, {
@@ -32,6 +36,7 @@ export default defineContentScript({
             <SelectionApp />
             <PageToolbar />
             <ImageCaptureApp />
+            <VideoOverlay />
           </>,
         );
         return root;

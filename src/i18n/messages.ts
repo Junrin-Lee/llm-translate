@@ -166,6 +166,10 @@ const EN = {
   toolbarDrag: 'Drag to move',
   toolbarModeTitle: 'Switch between bilingual and translation-only',
   toolbarRetryFailed: 'Retry {count} failed',
+
+  // Video subtitles
+  videoNoTrack: 'No subtitles found on this video',
+  videoError: 'Subtitle translation failed',
   pageRetryHint: 'Click to retry',
 
   // Shared (popup buttons, context menu, commands)
@@ -352,6 +356,9 @@ const ZH: Record<MessageKey, string> = {
   toolbarDrag: '拖动移动',
   toolbarModeTitle: '在双语和仅译文之间切换',
   toolbarRetryFailed: '重试 {count} 项失败',
+
+  videoNoTrack: '这个视频没有找到字幕',
+  videoError: '字幕翻译失败',
   pageRetryHint: '点击重试',
 
   translatePage: '翻译此页',

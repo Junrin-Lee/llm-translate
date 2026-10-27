@@ -508,3 +508,148 @@ describe('handleRequest search-stream', () => {
     ]);
   });
 });
+
+describe('handleRequest translate-video', () => {
+  const req = (cues: Array<{ id: number; text: string }>, context: string[] = []): BgRequest => ({
+    kind: 'translate-video',
+    feature: 'video',
+    cues,
+    context,
+    vars: { targetLang: 'zh-CN' },
+  });
+
+  it('routes through the video feature, prefixes context as # lines and maps the reply per cue', async () => {
+    const completeSpy = vi.fn(async () => ({ text: '@@0@@\n你好\n\n@@1@@\n世界' }));
+    const client = fakeClient({
+      complete: completeSpy as unknown as TranslationClient['complete'],
+    });
+    const resolveProfile = vi.fn(async () => profile);
+    const { emit, events } = collector();
+    await handleRequest(
+      req(
+        [
+          { id: 0, text: 'Hello' },
+          { id: 1, text: 'World' },
+        ],
+        ['Earlier line'],
+      ),
+      emit,
+      { getSettings: async () => settingsWith(), resolveProfile, createClient: () => client },
+    );
+    expect(resolveProfile).toHaveBeenCalledWith('video');
+    expect(completeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ user: '# Earlier line\n\n@@0@@\nHello\n\n@@1@@\nWorld' }),
+      undefined,
+    );
+    expect(events).toEqual([
+      {
+        type: 'video-result',
+        cues: [
+          { id: 0, text: '你好' },
+          { id: 1, text: '世界' },
+        ],
+      },
+    ]);
+  });
+
+  it('serves cached cues without a request and only asks the model for the misses', async () => {
+    const cache = fakeCache();
+    const completeSpy = vi.fn(async () => ({ text: '@@1@@\n世界' }));
+    const client = fakeClient({
+      complete: completeSpy as unknown as TranslationClient['complete'],
+    });
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => profile,
+      createClient: () => client,
+      pageCache: cache,
+    };
+    // First pass fills the cache for 'Hello' only.
+    const first = collector();
+    const prime = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), first.emit, {
+      ...deps,
+      createClient: () => prime,
+    });
+    expect(cache.store.size).toBe(1);
+
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      deps,
+    );
+    expect(completeSpy).toHaveBeenCalledTimes(1);
+    expect(completeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ user: '@@1@@\nWorld' }),
+      undefined,
+    );
+    expect(events).toEqual([
+      {
+        type: 'video-result',
+        cues: [
+          { id: 0, text: '你好' },
+          { id: 1, text: '世界' },
+        ],
+      },
+    ]);
+    expect(cache.store.size).toBe(2);
+  });
+
+  it('answers from cache alone without touching the model when every cue is a hit', async () => {
+    const cache = fakeCache();
+    const completeSpy = vi.fn(async () => ({ text: '@@0@@\n你好' }));
+    const client = fakeClient({
+      complete: completeSpy as unknown as TranslationClient['complete'],
+    });
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => profile,
+      createClient: () => client,
+      pageCache: cache,
+    };
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), collector().emit, deps);
+    const { events } = collector();
+    const second = collector();
+    await handleRequest(req([{ id: 5, text: 'Hello' }]), second.emit, deps);
+    expect(completeSpy).toHaveBeenCalledTimes(1);
+    expect(second.events).toEqual([{ type: 'video-result', cues: [{ id: 5, text: '你好' }] }]);
+    expect(events).toEqual([]);
+  });
+
+  it('leaves a cue the model dropped out of the reply and out of the cache', async () => {
+    const cache = fakeCache();
+    const client = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      {
+        getSettings: async () => settingsWith(),
+        resolveProfile: async () => profile,
+        createClient: () => client,
+        pageCache: cache,
+      },
+    );
+    expect(events).toEqual([{ type: 'video-result', cues: [{ id: 0, text: '你好' }] }]);
+    expect(cache.store.size).toBe(1);
+  });
+
+  it('reports a missing profile as not_found', async () => {
+    const { emit, events } = collector();
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), emit, {
+      getSettings: async () => settingsWith([]),
+      resolveProfile: async () => null,
+      createClient: () => fakeClient({}),
+    });
+    expect(events).toEqual([
+      { type: 'error', code: 'not_found', message: 'No provider configured' },
+    ]);
+  });
+});

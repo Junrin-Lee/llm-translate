@@ -62,6 +62,19 @@ export function createTrackAdapter(
     if (textTrack && textTrack.mode === 'disabled') textTrack.mode = 'hidden';
   }
 
+  let modeBeforeSuppress: TextTrackMode | null = null;
+  function suppressNative(on: boolean): void {
+    if (!textTrack) return;
+    if (on) {
+      if (modeBeforeSuppress === null) modeBeforeSuppress = textTrack.mode;
+      // 'hidden' keeps cues loading and cuechange firing; only the drawing stops.
+      textTrack.mode = 'hidden';
+    } else if (modeBeforeSuppress !== null) {
+      textTrack.mode = modeBeforeSuppress;
+      modeBeforeSuppress = null;
+    }
+  }
+
   function cuesFromTextTrack(): SubtitleCue[] {
     const list = textTrack?.cues;
     if (!list || list.length === 0) return [];
@@ -126,6 +139,7 @@ export function createTrackAdapter(
       textTrack.addEventListener('cuechange', onChange);
       return () => textTrack.removeEventListener('cuechange', onChange);
     },
+    suppressNative,
   };
 }
 
