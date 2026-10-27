@@ -202,8 +202,11 @@ v1(到 v0.3.0 为止)把连接、模型和参数装在一条扁平的 `ProviderP
 | V3 适配器接口 + 通用 `<track>` | `src/video/adapter.ts`:`detect(): TrackInfo \| null`(语言、是否能拿整条轨道)、`loadTrack(): Cue[]`、降级路径用的 `observeCues(cb)`、`mount(overlay)`;通用适配器从 `<track>` 元素读 WebVTT(同源与 `crossorigin` 两种情况) | 带 `<track>` 的 Playwright fixture 页能显示 mock LLM 翻出的字幕 |
 | V4 编排器 + 叠加层 | 从播放位置往后约 3 分钟滚动预翻;约 20 条一批编号送入,带上一批末尾作上下文;跳进度重置窗口;`TranslationCache` 按字幕文本缓存;叠加层跟随 `pageMode`(双语 / 替换);某批失败只显示原字幕并把开关置为错误态,不弹 toast | 回拖进度不产生新请求;mock 返回 500 时出现错误态 |
 | V5 入口开关 | 浮在播放器上的开关,仅当字幕轨语言与 `targetLang` 不同时显示,默认关,在 `siteRules` 里按域名记住 | 语言相同时无开关;状态刷新后保留 |
-| V6 YouTube 适配器 | 整条轨道路径走播放器的 timedtext 数据;降级路径逐条观察已渲染的字幕容器;两条路径都要冒烟,因为 timedtext 接口现已要求会话 token,随时可能失效 | 在带字幕的视频上手工冒烟,并强制关闭一次 timedtext 路径 |
-| V7 bilibili 适配器 | 整条轨道路径走播放器字幕接口的 CC JSON;降级路径观察已渲染的字幕层 | 在带 CC 的视频上手工冒烟;目标为 zh-CN 时中文视频不出现开关 |
+| V6 YouTube 适配器 | 整条轨道路径:在 youtube.com 注入 MAIN world 钩子,捕获播放器自己带 `pot` 签名的 timedtext URL 并复用于所有轨道;降级路径逐条观察已渲染的字幕容器;两条路径都要冒烟,因为钩子面可能变 | 在带字幕的视频上手工冒烟,并强制关闭一次钩子 |
+| V7 bilibili 适配器 | 整条轨道路径:匿名 `x/v2/dm/view` 列出轨道,`subtitle_url` 改写为 `https:` 后按 JSON 获取;降级路径观察已渲染的字幕层 | 在带 CC 的视频上手工冒烟;目标为 zh-CN 时中文视频不出现开关 |
 | V8 Firefox + 发版 | Firefox 产物用 `<track>` fixture 校验;README 与商店 listing 更新;版本号递增 | `pnpm verify:firefox` 绿;两个商店描述都提到该功能 |
 
-**已知风险**:YouTube 可能在没有任何通知的情况下让整条轨道路径失效,所以降级路径是一等模式。bilibili 的字幕接口没有文档,可能依赖页面自身的请求上下文;若内容脚本拿不到,bilibili 适配器首版只带降级路径,整条轨道路径转为后续任务。
+**风险核实(2026-10-27,真实浏览器验证)**:
+
+- *YouTube*:从 `ytInitialPlayerResponse` 取到的 `captionTracks[].baseUrl` 不带 `pot`(proof-of-origin)参数直接请求,返回 HTTP 200 但**正文为空**;innertube 的 `get_transcript` 在页面上下文里返回 400 "Precondition check failed"。播放器自己发的 timedtext 请求带 `pot=` 和 `potc=1`,而且这个 URL **可以复用**:不带 cookie 重新请求也能拿到正文,保持同一个 `pot` 改 `lang`、`tlang`、`fmt` 都有效,所以抓到一条签名 URL 就能拿到所有轨道的 WebVTT 或 json3。该 URL 不会出现在 `performance` 的资源条目里,因此 V6 的整条轨道路径要在仅注入 youtube.com 的 MAIN world 脚本里钩住 `fetch` / `XMLHttpRequest.open`,用户没开 CC 时替他点一次播放器的 CC 按钮,再捕获签名 URL。URL 的 `expire` 参数限制了有效期,过期后要重新捕获。DOM 降级路径保留,应对 YouTube 改掉钩子面的情况。
+- *bilibili*:未登录时 `x/player/wbi/v2` 如预期返回 `need_login_subtitle: true` 和空的 `subtitles[]`。**匿名**通道 `GET https://api.bilibili.com/x/v2/dm/view?aid=&oid=<cid>&type=1` 不带 cookie、不做 WBI 签名就能返回完整的 `data.subtitle.subtitles[]`(测试视频有 12 条轨道,含 `lan` / `lan_doc` / `subtitle_url`)。`subtitle_url` 以协议相对或纯 `http://` 形式返回,页面会按混合内容拦截;改写成 `https://aisubtitle.hdslb.com/...` 后在页面上下文里能直接取到 `{ body: [{ from, to, content }] }`,单位为秒。所以 V7 的整条轨道路径不需要登录也不需要签名,唯一要处理的是协议改写。播放器现在还会调一个更新的 protobuf 接口(`x/v2/subtitle/web/view`),若 `dm/view` 下线,适配器退回 DOM 路径。
