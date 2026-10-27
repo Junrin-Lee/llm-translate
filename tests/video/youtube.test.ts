@@ -54,6 +54,12 @@ describe('pickOriginalTrack', () => {
   it('prefers the uploaded track in the auto-generated language, then the auto-generated one', () => {
     const tracks = [{ lang: 'zh-CN' }, { lang: 'en' }, { lang: 'en', kind: 'asr' }, { lang: 'fr' }];
     expect(pickOriginalTrack(tracks)).toEqual({ lang: 'en' });
+    // A regioned uploaded track still counts as the auto track's language.
+    expect(
+      pickOriginalTrack([{ lang: 'ar' }, { lang: 'en', kind: 'asr' }, { lang: 'en-US' }]),
+    ).toEqual({
+      lang: 'en-US',
+    });
     expect(pickOriginalTrack([{ lang: 'zh-CN' }, { lang: 'en', kind: 'asr' }])).toEqual({
       lang: 'en',
       kind: 'asr',

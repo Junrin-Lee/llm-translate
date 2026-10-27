@@ -25,7 +25,9 @@ export function pickOriginalTrack(tracks: YtCaptionTrack[]): YtCaptionTrack | nu
   if (tracks.length === 0) return null;
   const asr = tracks.find((t) => t.kind === 'asr');
   if (!asr) return tracks[0];
-  return tracks.find((t) => !t.kind && t.lang === asr.lang) ?? asr;
+  // Uploaded tracks carry a region ('en-US') where the auto track does not ('en').
+  const primary = (lang: string) => lang.split('-')[0];
+  return tracks.find((t) => !t.kind && primary(t.lang) === primary(asr.lang)) ?? asr;
 }
 
 /**
