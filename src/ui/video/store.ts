@@ -83,6 +83,8 @@ let liveShown: SubtitleCue[] = [];
 let detach: (() => void)[] = [];
 let watching = false;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
+/** The URL the last probe ran against, so a media reload on a new URL restarts cleanly. */
+let probedHref = '';
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
 const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
@@ -166,6 +168,7 @@ function listen<K extends keyof HTMLVideoElementEventMap>(
  */
 async function probe(): Promise<void> {
   if (adapter) return;
+  probedHref = location.href;
   const found = findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
@@ -198,11 +201,23 @@ export async function watch(): Promise<void> {
   });
 
   installHistoryPatch();
-  window.addEventListener(LOCATION_EVENT, () => {
+  const onNavigate = () => {
     // A SPA moved to another video: whatever ran belongs to the old one.
     if (adapter) stop();
     scheduleProbe();
-  });
+  };
+  window.addEventListener(LOCATION_EVENT, onNavigate);
+  // The history patch above only sees pushState calls made from this world.
+  // Sites navigate from their own scripts and keep the same <video> element,
+  // so a media element loading a new source (capture phase: media events do
+  // not bubble) is the reliable signal; YouTube also announces its own.
+  const onMediaLoad = () => {
+    if (location.href !== probedHref) onNavigate();
+    else scheduleProbe();
+  };
+  document.addEventListener('loadedmetadata', onMediaLoad, true);
+  document.addEventListener('emptied', onMediaLoad, true);
+  document.addEventListener('yt-navigate-finish', onNavigate);
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of Array.from(record.addedNodes)) {

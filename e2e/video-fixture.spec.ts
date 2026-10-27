@@ -153,3 +153,28 @@ test('the translate-video message still toggles it, and replace mode shows the t
     await ext.context.close();
   }
 });
+
+test('a media reload on a new URL (SPA navigation) restarts detection and keeps translating', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    await page.locator('.llmt-video-toggle').click();
+    await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
+    await expect(page.locator('.llmt-video__translation').first()).toContainText('[[MT]]');
+
+    // The site swaps the URL from its own scripts and reloads the same <video>.
+    await page.evaluate(() => {
+      history.pushState(null, '', '/fixtures/video.html?v=second');
+      const video = document.getElementById('player') as HTMLVideoElement;
+      video.src = '/fixtures/blank.webm?second';
+      void video.play();
+    });
+    // Remembered for the site, so it comes back on its own for the new media.
+    await expect(page.locator('.llmt-video-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.llmt-video__translation').first()).toContainText('[[MT]]');
+  } finally {
+    await ext.context.close();
+  }
+});

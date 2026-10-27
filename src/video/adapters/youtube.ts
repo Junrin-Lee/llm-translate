@@ -121,6 +121,11 @@ export function createYoutubeAdapter(
     async detect(): Promise<TrackInfo | null> {
       const state = await bridge.getState();
       if (state) {
+        // Right after a SPA navigation the player can still answer for the
+        // previous video; say nothing until it has caught up (the store
+        // probes again when the media loads).
+        const wanted = new URLSearchParams(location.search).get('v');
+        if (wanted && state.videoId && state.videoId !== wanted) return null;
         chosen = pickOriginalTrack(state.tracks);
         if (!chosen) return null;
         const info: TrackInfo = { lang: chosen.lang, complete: true };

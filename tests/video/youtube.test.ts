@@ -230,6 +230,17 @@ describe('createYoutubeAdapter', () => {
     );
   });
 
+  it('stays silent while the player still answers for the previous video', async () => {
+    const video = player();
+    window.history.replaceState(null, '', '/watch?v=new1234');
+    const stale: YtPlayerState = { videoId: 'old5678', tracks: [{ lang: 'en' }], timedtext: null };
+    const adapter = createYoutubeAdapter(video, bridgeWith(stale));
+    expect(await adapter?.detect()).toBeNull();
+    window.history.replaceState(null, '', '/watch?v=old5678');
+    expect(await adapter?.detect()).toEqual({ lang: 'en', complete: true });
+    window.history.replaceState(null, '', '/');
+  });
+
   it('rejects when the token is refused (empty body) so the store can fall back', async () => {
     const video = player();
     const state: YtPlayerState = {
