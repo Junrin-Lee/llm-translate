@@ -193,6 +193,9 @@ describe('createBilibiliAdapter', () => {
       '<div class="bili-subtitle-x-subtitle-panel-minor-group"><span>hello</span></div>';
     await new Promise((r) => setTimeout(r, 500));
     expect(cues).toEqual(['你好']);
+    wrap.innerHTML = '';
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cues).toEqual(['你好', '']);
     off();
 
     adapter.suppressNative?.(true);

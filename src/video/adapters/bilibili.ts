@@ -170,10 +170,11 @@ export function createBilibiliAdapter(
         timer = setTimeout(() => {
           timer = null;
           const text = nativeCaptionText();
-          if (!text || text === lastEmitted) return;
+          if (text === lastEmitted) return;
           lastEmitted = text;
           const start = video.currentTime;
-          listener({ start, end: start + LIVE_CUE_SECONDS, text });
+          // Empty text: the player cleared its caption area (see CueListener).
+          listener({ start, end: text ? start + LIVE_CUE_SECONDS : start, text });
         }, CAPTION_SETTLE_MS);
       });
       const root = subtitleWrap() ?? document.body;

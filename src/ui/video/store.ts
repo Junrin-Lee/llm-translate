@@ -285,18 +285,8 @@ export async function start(): Promise<void> {
     if (getState().status === 'error') setState({ status: 'active', error: undefined });
   };
 
-  if (info.complete) {
-    try {
-      cues = await adapter.loadTrack();
-    } catch (error) {
-      // The track said it was complete but could not be read: fall through to
-      // the cue-by-cue path rather than giving up.
-      cues = [];
-      onError(error);
-    }
-  }
-
-  if (cues.length > 0) {
+  const startWindow = (track: SubtitleCue[]) => {
+    cues = track;
     windowTranslator = createWindowTranslator({
       cues,
       translate,
@@ -308,6 +298,21 @@ export async function start(): Promise<void> {
       onError,
     });
     windowTranslator.tick(video.currentTime);
+  };
+
+  let whole: SubtitleCue[] = [];
+  if (info.complete) {
+    try {
+      whole = await adapter.loadTrack();
+    } catch (error) {
+      // The track said it was complete but could not be read: fall through to
+      // the cue-by-cue path rather than giving up.
+      onError(error);
+    }
+  }
+
+  if (whole.length > 0) {
+    startWindow(whole);
   } else {
     liveTranslator = createLiveTranslator({
       translate,
@@ -319,13 +324,38 @@ export async function start(): Promise<void> {
       onError,
     });
     const live = liveTranslator;
-    detach.push(
-      adapter.observeCues((cue) => {
-        liveShown = [...liveShown.filter((c) => c.end > cue.start - 30), cue];
-        live.push(cue);
-        refresh();
-      }),
-    );
+    const stopObserving = adapter.observeCues((cue) => {
+      // The player shows one caption at a time; an empty cue means it cleared.
+      liveShown = cue.text ? [cue] : [];
+      if (cue.text) live.push(cue);
+      refresh();
+    });
+    detach.push(stopObserving);
+
+    if (info.complete) {
+      // The whole-track read failed, most likely a page-load race (the player
+      // ignored our CC nudge). Try once more when playback is under way and,
+      // if it works, trade the cue-by-cue path for the window.
+      const current = adapter;
+      const retryWholeTrack = async () => {
+        video.removeEventListener('playing', retryWholeTrack);
+        try {
+          const track = await current.loadTrack();
+          if (adapter !== current || track.length === 0) return;
+          stopObserving();
+          live.dispose();
+          liveTranslator = null;
+          liveShown = [];
+          startWindow(track);
+          recover();
+          refresh();
+        } catch {
+          // Stay on the cue-by-cue path.
+        }
+      };
+      video.addEventListener('playing', retryWholeTrack);
+      detach.push(() => video.removeEventListener('playing', retryWholeTrack));
+    }
   }
 
   // Read through getState(): the early-return guard above narrowed `state` for

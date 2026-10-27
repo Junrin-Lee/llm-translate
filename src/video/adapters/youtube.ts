@@ -4,7 +4,11 @@ import { parseJson3 } from '../youtube/json3';
 import type { YtCaptionTrack, YtPlayerState } from '../youtube/protocol';
 
 /** How long to wait for the player to request its captions after CC is switched on. */
-const CAPTURE_TIMEOUT_MS = 5000;
+const CAPTURE_TIMEOUT_MS = 8000;
+/** If the first CC toggle brought nothing, toggle again after this long. */
+const CAPTURE_RETRY_MS = 2500;
+/** Right after a page load the player ignores clicks for a moment; wait for media first. */
+const PLAYER_READY_TIMEOUT_MS = 4000;
 /** Caption DOM text must hold still this long before it counts as a cue (degraded path). */
 const CAPTION_SETTLE_MS = 400;
 /** Degraded-path cues have no end time; show each for this long at most. */
@@ -90,30 +94,53 @@ export function createYoutubeAdapter(
    * when the hook arrived, that request happened before we could see it, so
    * toggle it off and on again.
    */
-  function waitForSignedUrl(state: YtPlayerState): Promise<string> {
-    const current = state.timedtext;
-    if (current && new URL(current).searchParams.get('v') === state.videoId) {
-      return Promise.resolve(current);
+  /** Toggle CC so the player (re)requests its track: off-then-on when it is already on. */
+  function nudgeCc(): void {
+    const button = ccButton();
+    if (!button) return;
+    if (ccIsOn()) {
+      button.click();
+      setTimeout(() => button.click(), 300);
+    } else {
+      button.click();
     }
+  }
+
+  /** Resolve once the media has metadata (the player answers clicks by then), or give up waiting. */
+  function waitForPlayerReady(): Promise<void> {
+    if (video.readyState >= 1) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        video.removeEventListener('loadedmetadata', done);
+        resolve();
+      };
+      const timer = setTimeout(done, PLAYER_READY_TIMEOUT_MS);
+      video.addEventListener('loadedmetadata', done);
+    });
+  }
+
+  async function waitForSignedUrl(state: YtPlayerState): Promise<string> {
+    const current = state.timedtext;
+    if (current && new URL(current).searchParams.get('v') === state.videoId) return current;
+    await waitForPlayerReady();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        clearTimeout(retry);
         off();
         reject(new Error('YouTube did not request its captions in time'));
       }, captureTimeoutMs);
       const off = bridge.onTimedtext((url) => {
         clearTimeout(timer);
+        clearTimeout(retry);
         off();
         resolve(url);
       });
       if (ccWasOn === null) ccWasOn = ccIsOn();
-      const button = ccButton();
-      if (!button) return;
-      if (ccIsOn()) {
-        button.click();
-        setTimeout(() => button.click(), 300);
-      } else {
-        button.click();
-      }
+      nudgeCc();
+      // A click that landed before the player was listening is silently lost;
+      // one more nudge covers the page-load race.
+      const retry = setTimeout(nudgeCc, CAPTURE_RETRY_MS);
     });
   }
 
@@ -163,10 +190,11 @@ export function createYoutubeAdapter(
         timer = setTimeout(() => {
           timer = null;
           const text = captionText();
-          if (!text || text === lastEmitted) return;
+          if (text === lastEmitted) return;
           lastEmitted = text;
           const start = video.currentTime;
-          listener({ start, end: start + LIVE_CUE_SECONDS, text });
+          // Empty text: the player cleared its caption area (see CueListener).
+          listener({ start, end: text ? start + LIVE_CUE_SECONDS : start, text });
         }, CAPTION_SETTLE_MS);
       });
       const root = document.getElementById('movie_player') ?? document.body;

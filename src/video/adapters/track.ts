@@ -127,6 +127,12 @@ export function createTrackAdapter(
       const onChange = () => {
         const active = textTrack.activeCues;
         if (!active) return;
+        if (active.length === 0) {
+          // Nothing showing any more (see CueListener).
+          const now = video.currentTime;
+          listener({ start: now, end: now, text: '' });
+          return;
+        }
         for (let i = 0; i < active.length; i += 1) {
           const cue = cueFromVtt(active[i]);
           if (!cue) continue;

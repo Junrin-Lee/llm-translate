@@ -27,6 +27,10 @@ export interface TrackInfo {
   complete: boolean;
 }
 
+/**
+ * Degraded-path callback. A cue with empty `text` means the player just
+ * cleared its caption area, so the overlay should show nothing until the next.
+ */
 export type CueListener = (cue: SubtitleCue) => void;
 
 export interface SiteAdapter {

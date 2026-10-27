@@ -280,6 +280,10 @@ describe('createYoutubeAdapter', () => {
     container.innerHTML = '<span class="ytp-caption-segment">hello there</span>';
     await new Promise((r) => setTimeout(r, 500));
     expect(cues).toEqual(['hello there']);
+    // The player clearing its caption area is reported as an empty cue, once.
+    container.innerHTML = '';
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cues).toEqual(['hello there', '']);
     off();
 
     adapter.suppressNative?.(true);
