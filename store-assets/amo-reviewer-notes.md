@@ -26,3 +26,8 @@ YouTube player requests, which the content script cannot see otherwise. It
 reports those two values back over `postMessage` and makes no requests itself.
 The content script's only network requests are same-site, key-less fetches of
 subtitle files for that feature (ADR-0008).
+`declarativeNetRequestWithHostAccess` carries one static rule
+(`rules/index-translate.json`) that strips the `Origin` header on requests to
+`index-translate.bilibili.com` only: that public API's gateway rejects the
+`moz-extension://` / `chrome-extension://` origin with HTTP 412. Nothing else
+is matched or modified.

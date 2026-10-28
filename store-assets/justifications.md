@@ -32,6 +32,16 @@ keeps the feature working on Firefox after the optional `<all_urls>` host access
 is revoked. No capture happens unless the user explicitly starts a screenshot
 translation.
 
+### `declarativeNetRequestWithHostAccess`
+One static rule (`rules/index-translate.json`) removes the `Origin` request
+header on requests to `index-translate.bilibili.com`, the free public
+Index-Translate API offered as a preset. That gateway answers HTTP 412 to any
+request carrying a `chrome-extension://` origin, which every request from an
+extension's background does. The rule touches no other host, modifies nothing
+in responses, and runs only for the extension's own requests to that API. The
+"with host access" variant is used so no permission warning is added beyond the
+host access the extension already has.
+
 ### `commands` (manifest key, not a permission)
 Keyboard shortcuts for "translate selection" and "translate page". The user can
 rebind or disable them at `chrome://extensions/shortcuts`.

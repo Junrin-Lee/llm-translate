@@ -32,7 +32,16 @@ export default defineConfig({
     // contextMenus: right-click "Translate page / selection / Screenshot Translation" (T3.10, ADR-0006)
     // activeTab:    captureVisibleTab for Screenshot Translation keeps working on Firefox
     //               after optional host access is revoked (ADR-0006)
-    permissions: ['storage', 'contextMenus', 'activeTab'],
+    // declarativeNetRequestWithHostAccess: one static rule drops the Origin
+    // header on requests to bilibili's public Index-Translate API, whose
+    // gateway answers 412 to any request carrying a chrome-extension:// origin
+    // (ADR-0008). Scoped to hosts we already have access to; no new warning.
+    permissions: ['storage', 'contextMenus', 'activeTab', 'declarativeNetRequestWithHostAccess'],
+    declarative_net_request: {
+      rule_resources: [
+        { id: 'index-translate', enabled: true, path: 'rules/index-translate.json' },
+      ],
+    },
     // The content script runs on every page (selection + full-page DOM), and the
     // background must reach any user-configured LLM Base URL. See ADR-0001.
     host_permissions: ['<all_urls>'],
