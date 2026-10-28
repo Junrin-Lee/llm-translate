@@ -28,6 +28,7 @@ export function ProviderCard({ provider, inUseCount, onPatch, onDelete }: Props)
   const t = useT();
   const [revealKey, setRevealKey] = useState(false);
   const [test, setTest] = useState<TestState>({ status: 'idle' });
+  const preset = presetForProvider(provider);
 
   async function handleTest() {
     setTest({ status: 'testing' });
@@ -88,29 +89,35 @@ export function ProviderCard({ provider, inUseCount, onPatch, onDelete }: Props)
         {isCleartextRemote(provider.baseUrl) && (
           <span className="field__hint field__hint--warn">{t('baseUrlCleartextWarning')}</span>
         )}
-        {presetForProvider(provider) && (
-          <span className="field__hint">{t('presetIndexTranslateHint')}</span>
-        )}
+        {preset && <span className="field__hint">{t('presetIndexTranslateHint')}</span>}
       </label>
 
-      <label className="field">
-        <span className="field__label">{t('fieldApiKey')}</span>
-        <div className="field__row">
-          <input
-            className="field__input mono"
-            type={revealKey ? 'text' : 'password'}
-            value={provider.apiKey}
-            placeholder="sk-…"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => onPatch({ apiKey: e.target.value })}
-          />
-          <button type="button" className="btn btn--ghost" onClick={() => setRevealKey((v) => !v)}>
-            {revealKey ? t('actionHide') : t('actionShow')}
-          </button>
-        </div>
-        <span className="field__hint">{t('apiKeyHint')}</span>
-      </label>
+      {/* A public service that ignores the key gets no key field: an empty
+          "sk-…" box next to "no API key needed" only invites doubt. */}
+      {preset?.needsKey !== false && (
+        <label className="field">
+          <span className="field__label">{t('fieldApiKey')}</span>
+          <div className="field__row">
+            <input
+              className="field__input mono"
+              type={revealKey ? 'text' : 'password'}
+              value={provider.apiKey}
+              placeholder="sk-…"
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => onPatch({ apiKey: e.target.value })}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => setRevealKey((v) => !v)}
+            >
+              {revealKey ? t('actionHide') : t('actionShow')}
+            </button>
+          </div>
+          <span className="field__hint">{t('apiKeyHint')}</span>
+        </label>
+      )}
 
       <footer className="card__foot">
         <button type="button" className="btn btn--primary" onClick={handleTest}>

@@ -13,6 +13,8 @@ export interface ProviderPreset {
   baseUrl: string;
   /** Model profile created alongside the provider, so the preset is usable at once. */
   model: string;
+  /** False for public services that ignore the key; the settings page then hides the field. */
+  needsKey: boolean;
 }
 
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
@@ -22,6 +24,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     protocol: 'openai',
     baseUrl: 'https://index-translate.bilibili.com/v1',
     model: 'Index-Translate-35B-A3B',
+    needsKey: false,
   },
 ];
 

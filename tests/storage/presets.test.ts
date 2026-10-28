@@ -64,6 +64,10 @@ describe('presetForProvider', () => {
     expect(presetForProvider({ baseUrl: 'https://index-translate.bilibili.com/v1' })?.id).toBe(
       'index-translate',
     );
+    // The public service ignores the key, so the form hides the field.
+    expect(
+      presetForProvider({ baseUrl: 'https://index-translate.bilibili.com/v1' })?.needsKey,
+    ).toBe(false);
     expect(presetForProvider({ baseUrl: 'https://index-translate.bilibili.com/v1/ ' })?.id).toBe(
       'index-translate',
     );
