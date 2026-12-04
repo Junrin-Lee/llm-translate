@@ -459,6 +459,36 @@ describe('createLiveTranslator', () => {
     live.dispose();
   });
 
+  it('skips a waiting cue whose translation arrived while it waited', async () => {
+    let answer: (m: Map<number, string>) => void = () => {};
+    const asked: string[] = [];
+    const translated = new Set<string>();
+    const translate: TranslateCuesFn = (cues) => {
+      asked.push(cues[0].text);
+      return asked.length === 1
+        ? new Promise((r) => {
+            answer = r;
+          })
+        : Promise.resolve(new Map([[0, `[[MT]] ${cues[0].text}`]]));
+    };
+    const live = createLiveTranslator({
+      translate,
+      needsTranslation: (cue) => !translated.has(cue.text),
+      onTranslated: (cue) => translated.add(cue.text),
+      onError: () => {},
+    });
+    const [a, b] = track(2);
+    live.show([a]); // in flight
+    live.show([]); // off screen while its request is still out
+    live.show([a, b]); // a seek back into the overlap: a shows again, untranslated so far
+    answer(new Map([[0, '[[MT]] cue 0']]));
+    await flush();
+    await flush();
+    // a is translated by the time its second turn comes: only b is asked for.
+    expect(asked).toEqual(['cue 0', 'cue 1']);
+    live.dispose();
+  });
+
   it('keeps a waiting cue that is still on screen when another one leaves', async () => {
     let answer: (m: Map<number, string>) => void = () => {};
     const asked: string[] = [];

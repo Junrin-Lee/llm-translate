@@ -157,8 +157,9 @@ export interface LiveTranslatorOptions {
   translate: TranslateCuesFn;
   contextSize?: number;
   /**
-   * Whether a cue that just appeared still needs a request; one translated
-   * before (shown again after a seek back) only joins the context. Default: all do.
+   * Whether a cue still needs a request, asked when it appears and again when
+   * its turn comes; one translated before (shown again after a seek back) only
+   * joins the context. Default: all do.
    */
   needsTranslation?: (cue: SubtitleCue) => boolean;
   onTranslated: (cue: SubtitleCue, text: string) => void;
@@ -207,6 +208,9 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
       for (let item = waiting.shift(); item; item = waiting.shift()) {
         if (controller.signal.aborted) return;
         const { cue, context } = item;
+        // Its translation may have come in while it waited (it was in flight,
+        // left the screen and showed again): nothing left to ask.
+        if (!needsTranslation(cue)) continue;
         try {
           const result = await translate([{ id: 0, text: cue.text }], context, controller.signal);
           if (controller.signal.aborted) return;
