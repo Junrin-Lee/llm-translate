@@ -158,6 +158,21 @@ export default defineBackground(() => {
     void refreshMenusForActiveTab();
   });
 
+  // A reload or full navigation replaces the content script with a fresh one
+  // that starts idle and never reports it (setState only fires on change), so
+  // the label would stay on "Restore original". Reset on load start, then
+  // re-query once loaded to pick up bfcache restores or auto-translate.
+  // `tab.active` only means active within its own window, so match the tab the
+  // menu actually reflects (focused window) or a background window's load
+  // would relabel the foreground page.
+  browser.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+    if (changeInfo.status !== 'loading' && changeInfo.status !== 'complete') return;
+    const [focused] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+    if (focused?.id !== tabId) return;
+    if (changeInfo.status === 'loading') await syncPageMenu('idle');
+    else await refreshMenusForActiveTab();
+  });
+
   // Single LLM request exit for the whole extension (ADR-0001). Content and
   // options connect a port, send one BgRequest, and receive BgEvents back.
   browser.runtime.onConnect.addListener((port) => {
