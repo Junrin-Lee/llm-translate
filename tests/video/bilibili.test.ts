@@ -166,6 +166,17 @@ describe('createBilibiliAdapter', () => {
     expect(await adapter?.detect()).toBeNull();
   });
 
+  it('falls back to the native layer when the list is empty but the player shows captions', async () => {
+    player();
+    (document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement).innerHTML =
+      '<div class="bili-subtitle-x-subtitle-panel-major-group"><span>你好</span></div>';
+    const adapter = createBilibiliAdapter(document.getElementById('v') as HTMLVideoElement, {
+      fetch: apiFetch([]),
+      location: loc('/video/BV1GJ411x7h7/'),
+    });
+    expect(await adapter?.detect()).toEqual({ lang: null, complete: false });
+  });
+
   it('falls back to the native layer when the API is unreachable', async () => {
     const fetch = vi.fn(async (_input: string | URL | Request) => {
       throw new Error('offline');

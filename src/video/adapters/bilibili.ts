@@ -148,7 +148,9 @@ export function createBilibiliAdapter(
         // degraded path can read; the language is unknown then.
         return subtitleWrap() ? { lang: null, complete: false } : null;
       }
-      if (!chosen) return null;
+      // An empty anonymous list does not prove the player has no captions (a
+      // logged-in viewer may see some); if one is on screen, read it off the DOM.
+      if (!chosen) return nativeCaptionText() ? { lang: null, complete: false } : null;
       const info: TrackInfo = { lang: trackLanguage(chosen), complete: true };
       if (chosen.lan_doc) info.label = chosen.lan_doc;
       return info;
