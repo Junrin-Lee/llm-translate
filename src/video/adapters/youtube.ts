@@ -126,17 +126,22 @@ export function createYoutubeAdapter(
     }
   }
 
-  /** Resolve once the media has metadata (the player answers clicks by then), or give up waiting. */
-  function waitForPlayerReady(): Promise<void> {
-    if (video.readyState >= 1) return Promise.resolve();
+  /**
+   * Resolve once the media has metadata (the player answers clicks by then), or
+   * give up waiting; an abort ends the wait at once, the caller checks the signal.
+   */
+  function waitForPlayerReady(signal?: AbortSignal): Promise<void> {
+    if (video.readyState >= 1 || signal?.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);
         video.removeEventListener('loadedmetadata', done);
+        signal?.removeEventListener('abort', done);
         resolve();
       };
       const timer = setTimeout(done, PLAYER_READY_TIMEOUT_MS);
       video.addEventListener('loadedmetadata', done);
+      signal?.addEventListener('abort', done, { once: true });
     });
   }
 
@@ -152,7 +157,7 @@ export function createYoutubeAdapter(
   async function waitForSignedUrl(state: YtPlayerState, signal?: AbortSignal): Promise<string> {
     const current = state.timedtext;
     if (reusable(current, state.videoId)) return current;
-    await waitForPlayerReady();
+    await waitForPlayerReady(signal);
     if (signal?.aborted) throw new Error('caption capture cancelled');
     return new Promise((resolve, reject) => {
       const finish = () => {

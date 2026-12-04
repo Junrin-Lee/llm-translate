@@ -449,6 +449,43 @@ describe('createYoutubeAdapter', () => {
     }
   });
 
+  it('gives up waiting for the media when the load is aborted before it has metadata', async () => {
+    vi.useFakeTimers();
+    try {
+      const video = player();
+      Object.defineProperty(video, 'readyState', { value: 0 }); // no metadata yet
+      const removed: string[] = [];
+      const remove = video.removeEventListener.bind(video);
+      video.removeEventListener = ((type: string, ...rest: [EventListener]) => {
+        removed.push(type);
+        remove(type, ...rest);
+      }) as typeof video.removeEventListener;
+      const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: null };
+      const adapter = createYoutubeAdapter(video, bridgeWith(state));
+      if (!adapter) throw new Error('no adapter');
+      const controller = new AbortController();
+      let outcome = 'pending';
+      adapter.loadTrack(controller.signal).then(
+        () => {
+          outcome = 'resolved';
+        },
+        () => {
+          outcome = 'rejected';
+        },
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      expect(outcome).toBe('pending'); // waiting on loadedmetadata
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      // Settled at once, its listener gone, with no timer left to run out.
+      expect(outcome).toBe('rejected');
+      expect(removed).toContain('loadedmetadata');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('falls back to the CC button when the hook does not answer', async () => {
     const video = player();
     const adapter = createYoutubeAdapter(video, bridgeWith(null));
