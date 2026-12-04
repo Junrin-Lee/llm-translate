@@ -131,3 +131,47 @@ describe('video store start()', () => {
     expect(fx.rpc).toEqual([]);
   });
 });
+
+describe('video store target language change', () => {
+  it('restarts in the new language instead of mixing old and new translations', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = fake.adapter;
+    await store.watch();
+    const starting = store.setEnabled(true);
+    await fake.loading;
+    fake.resolve([CUE]);
+    await starting;
+    await flush();
+    expect(fx.rpc).toEqual([{ texts: ['old video cue'], targetLang: 'zh-CN' }]);
+
+    const next = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = next.adapter;
+    fx.onSettings?.(settingsWith('ja', [location.hostname]));
+    // The old session is gone at once: no zh-CN line stays on screen.
+    expect(store.getState().shown).toEqual([]);
+    await next.loading; // the probe found the video again and the remembered site restarted it
+    next.resolve([CUE]);
+    await flush();
+    expect(fx.rpc.at(-1)).toEqual({ texts: ['old video cue'], targetLang: 'ja' });
+    store.stop();
+  });
+
+  it('hides the toggle and stops when the target becomes the track language', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.watch();
+    expect(store.getState().available).toBe(true);
+    await store.setEnabled(true);
+    expect(store.getState().status).toBe('active');
+
+    fx.onSettings?.(settingsWith('en', [location.hostname]));
+    expect(store.getState().status).toBe('idle');
+    await new Promise((r) => setTimeout(r, 700));
+    expect(store.getState().available).toBe(false);
+    expect(store.getState().status).toBe('idle');
+  });
+});

@@ -212,8 +212,13 @@ export async function watch(): Promise<void> {
   settings = await getSettings();
   setState({ mode: settings.general.videoMode ?? 'bilingual' });
   watchSettings((next) => {
+    const langChanged = next.general.targetLang !== targetLang();
     settings = next;
     setState({ mode: next.general.videoMode ?? 'bilingual' });
+    // Translations held so far are in the old language, and the toggle may not
+    // belong on this video any more: drop the session and let the probe decide
+    // again (a remembered site starts again in the new language on its own).
+    if (langChanged && state.status !== 'idle' && state.status !== 'unavailable') stop();
     if (!adapter) scheduleProbe();
   });
 
