@@ -61,12 +61,18 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
     return !done.has(index) && !failed.has(index);
   }
 
+  /**
+   * Whether a cue has not ended at `time`. Cues span [start, end), as the
+   * overlay draws them: one ending exactly at the playhead is already over.
+   */
+  const notOver = (index: number, time: number) => cues[index].end > time;
+
   /** First pending cue still relevant at the playhead and inside the window. */
   function nextIndex(): number {
     const limit = playhead + windowSeconds;
     for (let i = 0; i < cues.length; i += 1) {
       const cue = cues[i];
-      if (cue.end < playhead) continue;
+      if (!notOver(i, playhead)) continue;
       if (cue.start > limit) return -1;
       if (pending(i)) return i;
     }
@@ -122,7 +128,7 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
       // A jump is the user's second chance: whatever failed inside the new
       // window is worth one more request.
       const limit = time + windowSeconds;
-      const inWindow = (index: number) => cues[index].end >= time && cues[index].start <= limit;
+      const inWindow = (index: number) => notOver(index, time) && cues[index].start <= limit;
       for (const index of Array.from(failed)) {
         if (inWindow(index)) failed.delete(index);
       }

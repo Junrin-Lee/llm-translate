@@ -188,6 +188,57 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
+  it('treats a cue as over at its end time, as the overlay does, so a seek there keeps the batch', async () => {
+    const signals: AbortSignal[] = [];
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = (cues, _context, signal) => {
+      calls.push(cues);
+      signals.push(signal);
+      return new Promise(() => {});
+    };
+    const cues: SubtitleCue[] = [
+      { start: 0, end: 10, text: 'A' },
+      { start: 10, end: 20, text: 'B' },
+    ];
+    const w = createWindowTranslator({
+      cues,
+      translate,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(11); // A is over: the batch asks for B
+    expect(calls[0].map((c) => c.text)).toEqual(['B']);
+    w.seek(10); // A ends exactly here and is not drawn: B is still the first cue needed
+    expect(signals[0].aborted).toBe(false);
+    expect(calls).toHaveLength(1);
+    w.dispose();
+  });
+
+  it('does not give a failed cue that ended exactly at the seek target another try', async () => {
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = async (cues) => {
+      calls.push(cues);
+      if (calls.length === 1) throw new Error('boom');
+      return new Map(cues.map((c) => [c.id, `[[MT]] ${c.text}`]));
+    };
+    const cues: SubtitleCue[] = [
+      { start: 0, end: 10, text: 'A' },
+      { start: 300, end: 310, text: 'far' },
+    ];
+    const w = createWindowTranslator({
+      cues,
+      translate,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0); // A fails
+    await flush();
+    w.seek(10); // A ended here: not worth a retry
+    await flush();
+    expect(calls).toHaveLength(1);
+    w.dispose();
+  });
+
   it('marks a failed batch and does not retry it on timeupdate, but does after a seek', async () => {
     const { calls, translate } = stub((n) => n === 1);
     const errors: unknown[] = [];
