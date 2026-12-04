@@ -724,10 +724,18 @@ describe('handleRequest translate-video', () => {
   });
 
   it.each([
-    ['openai', { error: { message: 'quota exceeded', type: 'insufficient_quota' } }],
-    ['openai', { error: 'upstream timeout' }],
-    ['anthropic', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }],
-  ] as const)('fails the batch when a %s reply is a 200 carrying an explicit error', async (protocol, body) => {
+    [
+      'openai',
+      'bad_response',
+      { error: { message: 'quota exceeded', type: 'insufficient_quota' } },
+    ],
+    ['openai', 'bad_response', { error: 'upstream timeout' }],
+    [
+      'anthropic',
+      'server',
+      { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    ],
+  ] as const)('fails the batch as %s/%s when the reply is a 200 carrying an explicit error', async (protocol, code, body) => {
     const cache = fakeCache();
     const deps = {
       getSettings: async () => settingsWith(),
@@ -754,7 +762,7 @@ describe('handleRequest translate-video', () => {
       emit,
       { ...deps, createClient: () => real },
     );
-    expect(events).toEqual([expect.objectContaining({ type: 'error', code: 'server' })]);
+    expect(events).toEqual([expect.objectContaining({ type: 'error', code })]);
   });
 
   it('still fails the batch on any other provider error, cache hits or not', async () => {

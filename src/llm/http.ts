@@ -1,4 +1,4 @@
-import { LlmError } from './types';
+import { LlmError, type LlmErrorCode } from './types';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -108,6 +108,68 @@ export async function errorFromResponse(
 }
 
 /**
+ * Error kinds a 200 error body names in `error.type` / `error.code` (OpenAI's
+ * and Anthropic's own names), mapped to the code their HTTP counterpart gets.
+ * Checked in order, so a specific name (`invalid_api_key`) wins over the broad
+ * one it travels with (`invalid_request_error`).
+ */
+const BODY_ERROR_KINDS: ReadonlyArray<[LlmErrorCode, ReadonlySet<string>]> = [
+  // Spent quota or credit: retrying cannot help.
+  ['bad_response', new Set(['insufficient_quota', 'billing_error', 'billing_hard_limit_reached'])],
+  [
+    'auth',
+    new Set([
+      'authentication_error',
+      'permission_error',
+      'invalid_api_key',
+      'invalid_authentication',
+      'unauthorized',
+      'forbidden',
+    ]),
+  ],
+  ['not_found', new Set(['not_found_error', 'model_not_found'])],
+  ['rate_limit', new Set(['rate_limit_error', 'rate_limit_exceeded'])],
+  ['server', new Set(['overloaded_error', 'overloaded', 'server_error', 'api_error'])],
+  [
+    'bad_response',
+    new Set([
+      'invalid_request_error',
+      'invalid_request',
+      'request_too_large',
+      'context_length_exceeded',
+    ]),
+  ],
+];
+
+/** The code for an error some gateways tag with an HTTP status (`code: 401`). */
+function codeForStatus(status: number): LlmErrorCode {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 404) return 'not_found';
+  if (status === 429) return 'rate_limit';
+  if (status >= 500) return 'server';
+  return 'bad_response';
+}
+
+/**
+ * Classify an error reported in a 200 body the way the same failure over HTTP
+ * would be: overload and rate limits stay retryable, auth, quota and invalid
+ * requests do not, and anything unrecognised is not retried either.
+ */
+function codeForBodyError(error: unknown): LlmErrorCode {
+  if (error === null || typeof error !== 'object') return 'bad_response';
+  const { type, code } = error as { type?: unknown; code?: unknown };
+  const names = [type, code]
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.toLowerCase());
+  for (const [result, kinds] of BODY_ERROR_KINDS) {
+    if (names.some((name) => kinds.has(name))) return result;
+  }
+  const status = typeof code === 'number' ? code : Number(code);
+  if (Number.isInteger(status) && status >= 400 && status <= 599) return codeForStatus(status);
+  return 'bad_response';
+}
+
+/**
  * A 2xx JSON body that is really a failure: compatible gateways answer 200
  * with OpenAI's `{ error }` or Anthropic's `{ type: 'error', error }`. Returns
  * the error to throw, or null for an ordinary body. Callers check this before
@@ -123,7 +185,10 @@ export function errorInBody(json: unknown): LlmError | null {
       : typeof (error as { message?: unknown } | null)?.message === 'string'
         ? (error as { message: string }).message
         : '';
-  return new LlmError('server', detail ? truncate(detail, 300) : 'Provider reported an error');
+  return new LlmError(
+    codeForBodyError(error),
+    detail ? truncate(detail, 300) : 'Provider reported an error',
+  );
 }
 
 /**

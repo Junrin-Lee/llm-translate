@@ -95,6 +95,91 @@ describe('createClient retry', () => {
     expect(fetchImpl.calls).toHaveLength(1);
   });
 
+  // Compatible gateways report failures inside a 200 body. Only the transient
+  // ones (overload, rate limit) are worth another try; the rest fail at once,
+  // as their HTTP counterparts (401/403, 400, 404) do.
+  it.each([
+    [
+      'openai',
+      'auth (invalid key)',
+      'auth',
+      1,
+      { error: { message: 'bad key', type: 'invalid_request_error', code: 'invalid_api_key' } },
+    ],
+    [
+      'anthropic',
+      'auth',
+      'auth',
+      1,
+      { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } },
+    ],
+    [
+      'anthropic',
+      'permission',
+      'auth',
+      1,
+      { type: 'error', error: { type: 'permission_error', message: 'no access' } },
+    ],
+    [
+      'openai',
+      'quota used up',
+      'bad_response',
+      1,
+      { error: { message: 'quota', type: 'insufficient_quota', code: 'insufficient_quota' } },
+    ],
+    [
+      'anthropic',
+      'billing',
+      'bad_response',
+      1,
+      { type: 'error', error: { type: 'billing_error', message: 'credit balance too low' } },
+    ],
+    [
+      'openai',
+      'invalid request',
+      'bad_response',
+      1,
+      { error: { message: 'bad param', type: 'invalid_request_error', code: null } },
+    ],
+    [
+      'anthropic',
+      'model not found',
+      'not_found',
+      1,
+      { type: 'error', error: { type: 'not_found_error', message: 'model: x' } },
+    ],
+    ['openai', 'unrecognised', 'bad_response', 1, { error: 'upstream timeout' }],
+    ['anthropic', 'no detail', 'bad_response', 1, { type: 'error' }],
+    ['openai', 'gateway status 401', 'auth', 1, { error: { code: 401, message: 'no auth' } }],
+    [
+      'anthropic',
+      'overloaded',
+      'server',
+      3,
+      { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    ],
+    [
+      'openai',
+      'rate limited',
+      'rate_limit',
+      3,
+      { error: { message: 'slow down', type: 'requests', code: 'rate_limit_exceeded' } },
+    ],
+    ['openai', 'gateway status 503', 'server', 3, { error: { code: 503, message: 'busy' } }],
+  ] as const)('a %s 200 carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, body) => {
+    const fetchImpl = recordingFetch(() => jsonResponse(body));
+    const sleeps: number[] = [];
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(client.complete(req)).rejects.toMatchObject({ code });
+    expect(fetchImpl.calls).toHaveLength(calls);
+    expect(sleeps).toEqual(calls === 3 ? [500, 1000] : []);
+  });
+
   it('retries a stream that fails before emitting any delta', async () => {
     let n = 0;
     const fetchImpl = recordingFetch(() => {
