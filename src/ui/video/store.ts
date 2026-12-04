@@ -98,6 +98,12 @@ let probedHref = '';
  * anything: the session it was building no longer exists.
  */
 let session = 0;
+/**
+ * Bumped on every navigation. A probe that finds it changed after detect()
+ * looked at the previous page (its adapter is bound to that video or episode)
+ * and must neither offer the toggle nor start.
+ */
+let navigation = 0;
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
 const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
@@ -189,8 +195,10 @@ function listen<K extends keyof HTMLVideoElementEventMap>(
 async function probe(): Promise<void> {
   if (adapter) return;
   probedHref = location.href;
+  const page = navigation;
   const found = findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
+  if (page !== navigation) return;
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
   candidate = available ? found : null;
   setState({ available, rect: candidate ? rectOf(candidate.video) : null });
@@ -236,6 +244,11 @@ export async function watch(): Promise<void> {
     // A SPA moved to another video: whatever ran belongs to the old one, even a
     // start still detecting (it has no adapter yet but would attach to the old video).
     if (running()) stop();
+    // So does what a probe found, and any probe still detecting: until the
+    // next probe looks at the new page there is no video to offer or start.
+    navigation += 1;
+    candidate = null;
+    setState({ available: false, rect: null });
     scheduleProbe();
   };
   window.addEventListener(LOCATION_EVENT, onNavigate);

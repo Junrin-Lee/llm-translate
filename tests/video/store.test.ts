@@ -193,6 +193,42 @@ describe('video store start()', () => {
     expect(store.getState().status).toBe('idle');
     store.stop();
   });
+
+  it('drops a passive probe still detecting when the page navigates, on a remembered site', async () => {
+    fx.settings = settingsWith('zh-CN', [location.hostname]);
+    const store = await loadStore();
+    // Episode A: its probe is still waiting on the site API when the page moves on.
+    let detected: (info: TrackInfo) => void = () => {};
+    const episodeA = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = {
+      ...episodeA.adapter,
+      detect: () =>
+        new Promise<TrackInfo>((r) => {
+          detected = r;
+        }),
+    };
+    const watching = store.watch();
+    await flush();
+    window.dispatchEvent(new Event('llmt-location-change'));
+    fx.adapter = null; // episode B: not probed yet
+    detected({ lang: 'en', complete: false });
+    await watching;
+    await flush();
+    episodeA.emit({ start: 0, end: 3, text: 'episode A' });
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    expect(store.getState().status).toBe('idle');
+    expect(store.getState().available).toBe(false);
+    // A click before the next probe must not pick up episode A either.
+    await store.start();
+    episodeA.emit({ start: 1, end: 3, text: 'episode A again' });
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    store.stop();
+    // This store's probe timers outlive the test and would find the next
+    // test's adapter; forgetting the site keeps them from starting on it.
+    fx.onSettings?.(settingsWith('zh-CN'));
+  });
 });
 
 describe('video store live path', () => {
