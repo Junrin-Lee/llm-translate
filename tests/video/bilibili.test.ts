@@ -91,11 +91,34 @@ describe('parseSubtitleFile', () => {
 });
 
 describe('createBilibiliAdapter', () => {
+  /** The bpx player's skeleton: the video and its (empty) caption layer. */
   function player(): HTMLVideoElement {
-    document.body.innerHTML =
-      '<div class="bpx-player-container"><video id="v"></video>' +
-      '<div class="bpx-player-subtitle-wrap"></div></div>';
-    return document.getElementById('v') as HTMLVideoElement;
+    const container = document.createElement('div');
+    container.className = 'bpx-player-container';
+    const video = document.createElement('video');
+    video.id = 'v';
+    const wrap = document.createElement('div');
+    wrap.className = 'bpx-player-subtitle-wrap';
+    container.append(video, wrap);
+    document.body.replaceChildren(container);
+    return video;
+  }
+
+  const captionLayer = () => document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
+
+  /** Put a caption on the layer the way the player does (major line, optional minor line). */
+  function showCaption(major: string, minor?: string): void {
+    const group = (kind: string, text: string) => {
+      const div = document.createElement('div');
+      div.className = `bili-subtitle-x-subtitle-panel-${kind}-group`;
+      const span = document.createElement('span');
+      span.textContent = text;
+      div.appendChild(span);
+      return div;
+    };
+    const groups = [group('major', major)];
+    if (minor) groups.push(group('minor', minor));
+    captionLayer().replaceChildren(...groups);
   }
 
   const json = (value: unknown) =>
@@ -168,8 +191,7 @@ describe('createBilibiliAdapter', () => {
 
   it('falls back to the native layer when the list is empty but the player shows captions', async () => {
     player();
-    (document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement).innerHTML =
-      '<div class="bili-subtitle-x-subtitle-panel-major-group"><span>你好</span></div>';
+    showCaption('你好');
     const adapter = createBilibiliAdapter(document.getElementById('v') as HTMLVideoElement, {
       fetch: apiFetch([]),
       location: loc('/video/BV1GJ411x7h7/'),
@@ -191,11 +213,7 @@ describe('createBilibiliAdapter', () => {
 
   it('reports the caption already on screen when observing starts, with no DOM change', async () => {
     const video = player();
-    const wrap = document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
-    const major = document.createElement('div');
-    major.className = 'bili-subtitle-x-subtitle-panel-major-group';
-    major.textContent = '暂停中的字幕';
-    wrap.appendChild(major);
+    showCaption('暂停中的字幕');
     const adapter = createBilibiliAdapter(video, {
       fetch: apiFetch([]),
       location: loc('/video/BV1GJ411x7h7/'),
@@ -217,15 +235,13 @@ describe('createBilibiliAdapter', () => {
     if (!adapter) throw new Error('no adapter');
     const cues: string[] = [];
     const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
-    const wrap = document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
-    wrap.innerHTML =
-      '<div class="bili-subtitle-x-subtitle-panel-major-group"><span>你好</span></div>' +
-      '<div class="bili-subtitle-x-subtitle-panel-minor-group"><span>hello</span></div>';
-    await new Promise((r) => setTimeout(r, 500));
-    expect(cues).toEqual(['你好']);
-    wrap.innerHTML = '';
-    await new Promise((r) => setTimeout(r, 500));
-    expect(cues).toEqual(['你好', '']);
+    const wrap = captionLayer();
+    showCaption('你好', 'hello');
+    // Poll rather than sleep a fixed time: the 400 ms settle delay leaves too
+    // little margin under a loaded test run.
+    await vi.waitFor(() => expect(cues).toEqual(['你好']), { timeout: 3000 });
+    wrap.replaceChildren();
+    await vi.waitFor(() => expect(cues).toEqual(['你好', '']), { timeout: 3000 });
     off();
 
     adapter.suppressNative?.(true);

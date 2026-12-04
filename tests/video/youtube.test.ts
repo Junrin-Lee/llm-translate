@@ -394,12 +394,12 @@ describe('createYoutubeAdapter', () => {
     container.innerHTML = '<span class="ytp-caption-segment">hello</span>';
     await new Promise((r) => setTimeout(r, 50));
     container.innerHTML = '<span class="ytp-caption-segment">hello there</span>';
-    await new Promise((r) => setTimeout(r, 500));
-    expect(cues).toEqual(['hello there']);
+    // Poll rather than sleep a fixed time: the 400 ms settle delay leaves too
+    // little margin under a loaded test run.
+    await vi.waitFor(() => expect(cues).toEqual(['hello there']), { timeout: 3000 });
     // The player clearing its caption area is reported as an empty cue, once.
     container.innerHTML = '';
-    await new Promise((r) => setTimeout(r, 500));
-    expect(cues).toEqual(['hello there', '']);
+    await vi.waitFor(() => expect(cues).toEqual(['hello there', '']), { timeout: 3000 });
     off();
 
     adapter.suppressNative?.(true);
