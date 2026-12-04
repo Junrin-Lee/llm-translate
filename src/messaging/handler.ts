@@ -195,6 +195,11 @@ export async function handleRequest(
             await deps.pageCache?.set(keyFor(cue.text), translated);
           }
         }
+        // Dropping some markers is tolerated (those cues keep the original), but
+        // a reply with nothing usable is a failed batch, not an empty success.
+        if (results.length === 0) {
+          throw new LlmError('bad_response', 'The model reply had no usable subtitle lines');
+        }
         emit({ type: 'video-result', cues: results });
         return;
       }

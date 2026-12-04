@@ -641,6 +641,52 @@ describe('handleRequest translate-video', () => {
     expect(cache.store.size).toBe(1);
   });
 
+  it('reports bad_response when the model drops every marker, so the toggle goes to error', async () => {
+    const cache = fakeCache();
+    const client = fakeClient({ complete: async () => ({ text: '你好\n世界' }) });
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      {
+        getSettings: async () => settingsWith(),
+        resolveProfile: async () => profile,
+        createClient: () => client,
+        pageCache: cache,
+      },
+    );
+    expect(events).toEqual([expect.objectContaining({ type: 'error', code: 'bad_response' })]);
+    expect(cache.store.size).toBe(0);
+  });
+
+  it('keeps cache hits when the model drops every marker for the misses', async () => {
+    const cache = fakeCache();
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => profile,
+      pageCache: cache,
+    };
+    const prime = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), collector().emit, {
+      ...deps,
+      createClient: () => prime,
+    });
+    const broken = fakeClient({ complete: async () => ({ text: 'no markers at all' }) });
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      { ...deps, createClient: () => broken },
+    );
+    expect(events).toEqual([{ type: 'video-result', cues: [{ id: 0, text: '你好' }] }]);
+  });
+
   it('reports a missing profile as not_found', async () => {
     const { emit, events } = collector();
     await handleRequest(req([{ id: 0, text: 'Hello' }]), emit, {
