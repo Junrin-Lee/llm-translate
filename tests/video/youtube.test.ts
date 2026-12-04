@@ -294,6 +294,45 @@ describe('createYoutubeAdapter', () => {
     expect(String(fetch.mock.calls[1]?.[0])).toContain('fresh=1');
   });
 
+  it('retries the same signed URL after a transient server error', async () => {
+    const video = player();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    const signed = signedUntil(Date.now() / 1000 + 3600);
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: signed };
+    let calls = 0;
+    const fetch = vi.fn(async (_input: string | URL | Request) => {
+      calls += 1;
+      return calls === 1 ? ({ ok: false, status: 503 } as Response) : okJson3();
+    });
+    // The player never asks again: only the cached URL can bring the captions.
+    const adapter = createYoutubeAdapter(video, {
+      ...bridgeWith(state),
+      fetch,
+      captureTimeoutMs: 50,
+    });
+    await expect(adapter?.loadTrack()).rejects.toThrow('503');
+    expect(await adapter?.loadTrack()).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+    expect(String(fetch.mock.calls[1]?.[0])).toBe(String(fetch.mock.calls[0]?.[0]));
+  });
+
+  it('captures a new URL after the endpoint refuses the signature (403)', async () => {
+    const video = player();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    const signed = signedUntil(Date.now() / 1000 + 3600);
+    const fresh = `${signedUntil(Date.now() / 1000 + 3600)}&fresh=1`;
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: signed };
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes('fresh=1') ? okJson3() : ({ ok: false, status: 403 } as Response),
+    );
+    const adapter = createYoutubeAdapter(video, {
+      ...bridgeWith(state, [fresh]),
+      fetch,
+      captureTimeoutMs: 200,
+    });
+    await expect(adapter?.loadTrack()).rejects.toThrow('403');
+    expect(await adapter?.loadTrack()).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+  });
+
   it('does not reuse a cached URL whose expire time has passed', async () => {
     const video = player();
     Object.defineProperty(video, 'readyState', { value: 1 });

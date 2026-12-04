@@ -13,6 +13,8 @@ const PLAYER_READY_TIMEOUT_MS = 4000;
 const CAPTION_SETTLE_MS = 400;
 /** Degraded-path cues have no end time; show each for this long at most. */
 const LIVE_CUE_SECONDS = 6;
+/** Statuses that say the signed URL itself was turned down, not that the server failed. */
+const SIGNATURE_REJECTED = new Set([401, 403]);
 
 export interface YoutubeDeps {
   bridge?: HookBridge;
@@ -190,7 +192,9 @@ export function createYoutubeAdapter(
       const signed = await waitForSignedUrl(state);
       const res = await doFetch(trackUrl(signed, chosen));
       if (!res.ok) {
-        refused = signed;
+        // Only a rejected signature makes the URL worthless; a server hiccup
+        // (5xx, 429) is retried with the same URL, which the player may never resend.
+        if (SIGNATURE_REJECTED.has(res.status)) refused = signed;
         throw new Error(`captions fetch failed: ${res.status}`);
       }
       const body = await res.text();
