@@ -4,6 +4,7 @@ import {
   assertProbeBody,
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
+  errorInBody,
   fetchWithTimeout,
   opencodeSessionHeader,
   STREAM_IDLE_TIMEOUT_MS,
@@ -149,6 +150,9 @@ export function createAnthropicClient(
       content?: Array<{ type?: string; text?: unknown }>;
       usage?: { input_tokens?: number; output_tokens?: number };
     };
+    // An error reported in a 200 body is a failure, not a reply without content.
+    const failure = errorInBody(json);
+    if (failure) throw failure;
     if (!Array.isArray(json?.content)) {
       throw new EmptyReplyError('Response contained no content');
     }

@@ -108,6 +108,25 @@ export async function errorFromResponse(
 }
 
 /**
+ * A 2xx JSON body that is really a failure: compatible gateways answer 200
+ * with OpenAI's `{ error }` or Anthropic's `{ type: 'error', error }`. Returns
+ * the error to throw, or null for an ordinary body. Callers check this before
+ * treating a body without content as an empty reply.
+ */
+export function errorInBody(json: unknown): LlmError | null {
+  if (json === null || typeof json !== 'object') return null;
+  const { type, error } = json as { type?: unknown; error?: unknown };
+  if ((error === undefined || error === null) && type !== 'error') return null;
+  const detail =
+    typeof error === 'string'
+      ? error
+      : typeof (error as { message?: unknown } | null)?.message === 'string'
+        ? (error as { message: string }).message
+        : '';
+  return new LlmError('server', detail ? truncate(detail, 300) : 'Provider reported an error');
+}
+
+/**
  * Verdict for a connection probe's 2xx response. The probe asks for a single
  * token, so the reply's content is not a signal: reasoning models spend that
  * token on thinking and return null content. What does count as failure is a

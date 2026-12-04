@@ -723,6 +723,40 @@ describe('handleRequest translate-video', () => {
     expect(events).toEqual([{ type: 'video-result', cues: [{ id: 0, text: '你好' }] }]);
   });
 
+  it.each([
+    ['openai', { error: { message: 'quota exceeded', type: 'insufficient_quota' } }],
+    ['openai', { error: 'upstream timeout' }],
+    ['anthropic', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }],
+  ] as const)('fails the batch when a %s reply is a 200 carrying an explicit error', async (protocol, body) => {
+    const cache = fakeCache();
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => ({ ...profile, protocol }),
+      pageCache: cache,
+    };
+    const prime = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), collector().emit, {
+      ...deps,
+      createClient: () => prime,
+    });
+    // A compatible gateway that reports the failure in a 200 body.
+    const fetchImpl = vi.fn(async () => Response.json(body));
+    const real = (protocol === 'openai' ? createOpenAiClient : createAnthropicClient)(
+      { ...profile, protocol },
+      { fetchImpl },
+    );
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      { ...deps, createClient: () => real },
+    );
+    expect(events).toEqual([expect.objectContaining({ type: 'error', code: 'server' })]);
+  });
+
   it('still fails the batch on any other provider error, cache hits or not', async () => {
     const cache = fakeCache();
     const deps = {

@@ -4,6 +4,7 @@ import {
   assertProbeBody,
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
+  errorInBody,
   fetchWithTimeout,
   opencodeSessionHeader,
   STREAM_IDLE_TIMEOUT_MS,
@@ -161,6 +162,9 @@ export function createOpenAiClient(
       choices?: Array<{ message?: { content?: unknown } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    // An error reported in a 200 body is a failure, not a reply without content.
+    const failure = errorInBody(json);
+    if (failure) throw failure;
     const content = json?.choices?.[0]?.message?.content;
     if (typeof content !== 'string') {
       throw new EmptyReplyError('Response contained no message content');
