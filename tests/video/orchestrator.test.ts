@@ -214,6 +214,28 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
+  it('leaves out of a batch every cue already over at the playhead, not just the first', async () => {
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = (cues) => {
+      calls.push(cues);
+      return new Promise(() => {});
+    };
+    const cues: SubtitleCue[] = [
+      { start: 0, end: 20, text: 'A' }, // still showing at 10 s
+      { start: 5, end: 10, text: 'B' }, // ends exactly at 10 s: over
+      { start: 10, end: 12, text: 'C' },
+    ];
+    const w = createWindowTranslator({
+      cues,
+      translate,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.seek(10);
+    expect(calls[0].map((c) => c.text)).toEqual(['A', 'C']);
+    w.dispose();
+  });
+
   it('does not give a failed cue that ended exactly at the seek target another try', async () => {
     const calls: CueItem[][] = [];
     const translate: TranslateCuesFn = async (cues) => {

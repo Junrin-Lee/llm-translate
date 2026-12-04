@@ -87,7 +87,9 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
     const batch: CueItem[] = [];
     for (let i = start; i < cues.length && batch.length < batchSize; i += 1) {
       if (cues[i].start > limit) break;
-      if (pending(i)) batch.push({ id: i, text: cues[i].text });
+      // Overlapping cues: one after the first can already be over (a short
+      // line inside a long one), and would be translated for nothing.
+      if (pending(i) && notOver(i, playhead)) batch.push({ id: i, text: cues[i].text });
     }
     const context = cues.slice(Math.max(0, start - contextSize), start).map((c) => c.text);
 
