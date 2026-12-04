@@ -157,6 +157,7 @@ test('no toggle when the track is already in the target language', async () => {
   try {
     await seedSettings(ext, {
       general: { targetLang: 'en', selectionTrigger: 'icon', pageMode: 'bilingual', uiLang: 'en' },
+      siteRules: { autoTranslate: [], disableSelection: [], videoSubtitles: ['localhost'] },
     });
     const page = await ext.context.newPage();
     await page.goto(`${BASE_URL}/fixtures/video.html`);
@@ -506,6 +507,94 @@ test('a cue waiting behind the request in flight is not asked for once the playe
     expect(sent[0]).toContain('front of the elephants');
   } finally {
     releaseFirst();
+    await ext.context.close();
+  }
+});
+
+test('changing the target language mid-playback restarts in the new language, and hides the toggle once the track matches', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    const toggle = page.locator('.llmt-video-toggle');
+    const overlay = page.locator('.llmt-video');
+    const translation = overlay.locator('.llmt-video__translation');
+
+    await toggle.click(); // remembered for the site
+    await seekTo(page, 1);
+    await expect(translation).toContainText('[[MT]]');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('into zh-CN.');
+
+    // Target moves to ja: the old zh translations go away at once, the
+    // remembered site starts again and asks for ja.
+    await seedSettings(ext, {
+      general: { targetLang: 'ja', selectionTrigger: 'icon', pageMode: 'bilingual', uiLang: 'en' },
+      siteRules: { autoTranslate: [], disableSelection: [], videoSubtitles: ['localhost'] },
+    });
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toContain('into ja.');
+    expect(sent[1]).not.toContain('zh-CN');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(translation).toContainText('[[MT]]');
+
+    // Target equals the track language (en): nothing to translate, so no toggle,
+    // no overlay, and the native captions are back.
+    await seedSettings(ext, {
+      general: { targetLang: 'en', selectionTrigger: 'icon', pageMode: 'bilingual', uiLang: 'en' },
+      siteRules: { autoTranslate: [], disableSelection: [], videoSubtitles: ['localhost'] },
+    });
+    await expect(toggle).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    expect(await nativeTrackMode(page)).toBe('showing');
+    const askedBefore = sent.length;
+    await seekTo(page, 4);
+    await page.waitForTimeout(1200);
+    expect(sent).toHaveLength(askedBefore);
+  } finally {
+    await ext.context.close();
+  }
+});
+
+test('a batch whose reply has no usable subtitle line shows the error state instead of an empty success', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    // The model answers, but drops every @@n@@ marker.
+    await ext.context.route('**/v1/chat/completions', async (route) => {
+      const stream = JSON.parse(route.request().postData() ?? '{}').stream === true;
+      const text = 'Sorry, I cannot help with that.';
+      if (stream) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/event-stream',
+          body: `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`,
+        });
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ choices: [{ message: { role: 'assistant', content: text } }] }),
+        });
+      }
+    });
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    const toggle = page.locator('.llmt-video-toggle');
+    await toggle.click();
+    await seekTo(page, 1);
+
+    await expect.poll(() => sent.length).toBeGreaterThan(0);
+    await expect(page.locator('.llmt-video__error')).toBeVisible();
+    await expect(toggle).toHaveClass(/is-error/);
+    await expect(toggle).toHaveAttribute('title', /no usable subtitle lines/);
+    // The original line stays on screen, with nothing passed off as a translation.
+    await expect(page.locator('.llmt-video__original').first()).toContainText('elephants');
+    await expect(page.locator('.llmt-video__translation')).toHaveCount(0);
+  } finally {
     await ext.context.close();
   }
 });
