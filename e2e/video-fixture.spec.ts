@@ -226,33 +226,49 @@ test('a media reload on a new URL (SPA navigation) restarts detection and keeps 
   }
 });
 
-test('switching the toggle off stops drawing and translating: playing on asks for nothing', async () => {
+test('switching the toggle off stops drawing and translating: seeking to cues still untranslated asks for nothing', async () => {
   const ext = await launchWithExtension();
   try {
     await seedSettings(ext);
     const sent = recordTranslationRequests(ext);
+    // The second batch (the four late lines) is turned down, so those cues are
+    // still untranslated when the switch goes off. A session left running
+    // would give them another try on the seek below (ADR-0008: a jump retries
+    // failed cues in the new window); a stopped one asks for nothing.
+    await ext.context.route('**/v1/chat/completions', async (route) => {
+      if ((route.request().postData() ?? '').includes('Late line')) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { message: 'turned down by the test' } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
     const page = await ext.context.newPage();
-    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    await page.goto(`${BASE_URL}/fixtures/video-many.html`);
     const toggle = page.locator('.llmt-video-toggle');
     const overlay = page.locator('.llmt-video');
 
     await toggle.click();
     await seekTo(page, 1);
-    await expect(overlay.locator('.llmt-video__translation')).toContainText('[[MT]]');
-    const askedWhileOn = sent.length;
-    expect(askedWhileOn).toBeGreaterThan(0);
+    await expect(overlay.locator('.llmt-video__translation')).toContainText('[[MT]] Early line');
+    await expect.poll(() => sent.length).toBe(2);
+    expect(askedCueIds(sent[1])).toEqual([20, 21, 22, 23]);
+    await expect(toggle).toHaveClass(/is-error/);
 
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(overlay).toHaveCount(0);
     expect(await nativeTrackMode(page)).toBe('showing');
 
-    // Later cues come and go with the session gone: nothing drawn, nothing asked.
-    await seekTo(page, 4);
+    // The late cues come and go with the session gone: nothing drawn, nothing asked.
+    await seekTo(page, 9);
     await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
     await page.waitForTimeout(1500);
     await expect(overlay).toHaveCount(0);
-    expect(sent).toHaveLength(askedWhileOn);
+    expect(sent).toHaveLength(2);
   } finally {
     await ext.context.close();
   }
