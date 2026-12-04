@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BgEvent, BgRequest } from '@/messaging/protocol';
+import type { AppSettings } from '@/storage/schema';
+import { DEFAULT_SETTINGS } from '@/storage/schema';
+import type { CueListener, SiteAdapter, SubtitleCue, TrackInfo } from '@/video/adapter';
+
+const fx = vi.hoisted(() => ({
+  adapter: null as SiteAdapter | null,
+  settings: null as AppSettings | null,
+  onSettings: null as ((next: AppSettings) => void) | null,
+  rpc: [] as Array<{ texts: string[]; targetLang: string }>,
+}));
+
+vi.mock('@/messaging/port-client', () => ({
+  runRpc: vi.fn(async (request: BgRequest): Promise<BgEvent> => {
+    if (request.kind !== 'translate-video') throw new Error('unexpected request');
+    const targetLang = request.vars.targetLang;
+    fx.rpc.push({ texts: request.cues.map((c) => c.text), targetLang });
+    return {
+      type: 'video-result',
+      cues: request.cues.map((c) => ({ id: c.id, text: `[${targetLang}] ${c.text}` })),
+    };
+  }),
+}));
+vi.mock('@/storage', () => ({
+  getSettings: async () => fx.settings,
+  updateSettings: async () => {},
+  watchSettings: (cb: (next: AppSettings) => void) => {
+    fx.onSettings = cb;
+  },
+}));
+vi.mock('@/ui/page/store', () => ({
+  installHistoryPatch: () => {},
+  LOCATION_EVENT: 'llmt-location-change',
+}));
+vi.mock('@/video/adapter', () => ({ findAdapter: () => fx.adapter }));
+vi.mock('@/video/adapters/youtube', () => ({ youtubeAdapterFactory: {} }));
+vi.mock('@/video/adapters/bilibili', () => ({ bilibiliAdapterFactory: {} }));
+vi.mock('@/video/adapters/track', () => ({ trackAdapterFactory: {} }));
+
+function settingsWith(targetLang: string, videoSubtitles: string[] = []): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    general: { ...DEFAULT_SETTINGS.general, targetLang },
+    siteRules: { ...DEFAULT_SETTINGS.siteRules, videoSubtitles },
+  };
+}
+
+/** A hand-driven adapter: the test decides when loadTrack settles and which cues show. */
+function fakeAdapter(info: TrackInfo) {
+  const video = document.createElement('video');
+  let settle: { resolve: (cues: SubtitleCue[]) => void; reject: (e: Error) => void } | null = null;
+  let loadStarted: () => void = () => {};
+  const loading = new Promise<void>((r) => {
+    loadStarted = r;
+  });
+  let listener: CueListener | null = null;
+  const adapter: SiteAdapter = {
+    id: 'track',
+    video,
+    detect: async () => info,
+    loadTrack: () =>
+      new Promise((resolve, reject) => {
+        settle = { resolve, reject };
+        loadStarted();
+      }),
+    observeCues: (l) => {
+      listener = l;
+      return () => {
+        listener = null;
+      };
+    },
+  };
+  return {
+    adapter,
+    loading,
+    resolve: (cues: SubtitleCue[]) => settle?.resolve(cues),
+    reject: (e: Error) => settle?.reject(e),
+    emit: (cue: SubtitleCue) => listener?.(cue),
+  };
+}
+
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+
+/** Each test gets a fresh store: its state lives at module level. */
+async function loadStore() {
+  vi.resetModules();
+  return import('@/ui/video/store');
+}
+
+const CUE: SubtitleCue = { start: 0, end: 3, text: 'old video cue' };
+
+afterEach(() => {
+  fx.adapter = null;
+  fx.onSettings = null;
+  fx.rpc.length = 0;
+});
+
+describe('video store start()', () => {
+  it('sends nothing when switched off while the whole track was still loading', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = fake.adapter;
+    const starting = store.start();
+    await fake.loading;
+    await store.setEnabled(false);
+    fake.resolve([CUE]);
+    await starting;
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    expect(store.getState().status).toBe('idle');
+  });
+
+  it('settles quietly when the stale load fails after the switch went off', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = fake.adapter;
+    const starting = store.start();
+    await fake.loading;
+    await store.setEnabled(false);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fake.reject(new Error('track load failed'));
+    await expect(starting).resolves.toBeUndefined();
+    warn.mockRestore();
+    expect(store.getState().status).toBe('idle');
+    expect(fx.rpc).toEqual([]);
+  });
+});

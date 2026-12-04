@@ -92,6 +92,12 @@ let watching = false;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
 /** The URL the last probe ran against, so a media reload on a new URL restarts cleanly. */
 let probedHref = '';
+/**
+ * Bumped by every start() and stop(). A start() that finds the number changed
+ * after an await was switched off (or replaced) meanwhile and must not touch
+ * anything: the session it was building no longer exists.
+ */
+let session = 0;
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
 const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
@@ -275,11 +281,15 @@ function followFullscreen(): void {
 /** Start on this page's main video. No-op while already running. */
 export async function start(): Promise<void> {
   if (state.status !== 'idle' && state.status !== 'unavailable') return;
+  const id = ++session;
+  const live = () => id === session;
   setState({ status: 'detecting', error: undefined });
   settings ??= await getSettings();
+  if (!live()) return;
 
   const found = candidate ?? findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
+  if (!live()) return;
   if (!found || !info) {
     cleanup();
     setState({ status: 'unavailable' });
@@ -322,16 +332,18 @@ export async function start(): Promise<void> {
     try {
       whole = await adapter.loadTrack();
     } catch (error) {
+      if (!live()) return;
       // The track said it was complete but could not be read: fall through to
       // the cue-by-cue path rather than giving up.
       onError(error);
     }
+    if (!live()) return;
   }
 
   if (whole.length > 0) {
     startWindow(whole);
   } else {
-    liveTranslator = createLiveTranslator({
+    const liveOne = createLiveTranslator({
       translate,
       onTranslated: (cue, text) => {
         translations.set(keyOf(cue), text);
@@ -340,11 +352,11 @@ export async function start(): Promise<void> {
       },
       onError,
     });
-    const live = liveTranslator;
+    liveTranslator = liveOne;
     const stopObserving = adapter.observeCues((cue) => {
       // The player shows one caption at a time; an empty cue means it cleared.
       liveShown = cue.text ? [cue] : [];
-      if (cue.text) live.push(cue);
+      if (cue.text) liveOne.push(cue);
       refresh();
     });
     detach.push(stopObserving);
@@ -366,10 +378,10 @@ export async function start(): Promise<void> {
         attempt += 1;
         try {
           const track = await current.loadTrack();
-          if (adapter !== current || track.length === 0) return;
+          if (!live() || track.length === 0) return;
           video.removeEventListener('timeupdate', retryWholeTrack);
           stopObserving();
-          live.dispose();
+          liveOne.dispose();
           liveTranslator = null;
           liveShown = [];
           startWindow(track);
@@ -407,6 +419,7 @@ function cleanup(): void {
 }
 
 export function stop(): void {
+  session += 1;
   cleanup();
   setState({ status: 'idle', shown: [], error: undefined });
 }
