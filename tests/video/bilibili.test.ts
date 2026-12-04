@@ -189,6 +189,25 @@ describe('createBilibiliAdapter', () => {
     await expect(adapter?.loadTrack()).rejects.toThrow('offline');
   });
 
+  it('reports the caption already on screen when observing starts, with no DOM change', async () => {
+    const video = player();
+    const wrap = document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
+    const major = document.createElement('div');
+    major.className = 'bili-subtitle-x-subtitle-panel-major-group';
+    major.textContent = '暂停中的字幕';
+    wrap.appendChild(major);
+    const adapter = createBilibiliAdapter(video, {
+      fetch: apiFetch([]),
+      location: loc('/video/BV1GJ411x7h7/'),
+    });
+    if (!adapter) throw new Error('no adapter');
+    // Paused: the player will not touch its caption layer until playback resumes.
+    const cues: string[] = [];
+    const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
+    await vi.waitFor(() => expect(cues).toEqual(['暂停中的字幕']), { timeout: 2000 });
+    off();
+  });
+
   it('emits a cue once the native caption text settles, and hides/restores the layer', async () => {
     const video = player();
     const adapter = createBilibiliAdapter(video, {

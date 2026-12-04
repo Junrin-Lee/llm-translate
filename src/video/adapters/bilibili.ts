@@ -167,7 +167,7 @@ export function createBilibiliAdapter(
     observeCues(listener: CueListener): () => void {
       let lastEmitted = '';
       let timer: ReturnType<typeof setTimeout> | null = null;
-      const observer = new MutationObserver(() => {
+      const settle = () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
           timer = null;
@@ -178,9 +178,13 @@ export function createBilibiliAdapter(
           // Empty text: the player cleared its caption area (see CueListener).
           listener(text ? [{ start, end: start + LIVE_CUE_SECONDS, text }] : []);
         }, CAPTION_SETTLE_MS);
-      });
+      };
+      const observer = new MutationObserver(settle);
       const root = subtitleWrap() ?? document.body;
       observer.observe(root, { childList: true, subtree: true, characterData: true });
+      // A caption already up (say, switched on while paused) changes nothing
+      // in the DOM until playback resumes: read it once now.
+      settle();
       return () => {
         observer.disconnect();
         if (timer) clearTimeout(timer);
