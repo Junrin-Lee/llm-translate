@@ -302,6 +302,30 @@ describe('video store live path', () => {
     expect(fx.rpc.map((r) => r.texts)).toEqual([['A'], ['B']]);
     store.stop();
   });
+
+  it('translates both cues when playback first lands where two overlap, and keeps the first after a seek back', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.start();
+    const a: SubtitleCue = { start: 0, end: 15, text: 'A' };
+    const b: SubtitleCue = { start: 10, end: 20, text: 'B' };
+    fake.adapter.video.currentTime = 12;
+    fake.emit(a, b);
+    await flush();
+    expect(fx.rpc.map((r) => r.texts)).toEqual([['A'], ['B']]);
+    expect(store.getState().shown).toEqual([
+      { cue: a, translation: '[zh-CN] A' },
+      { cue: b, translation: '[zh-CN] B' },
+    ]);
+    fake.adapter.video.currentTime = 5;
+    fake.emit(a);
+    await flush();
+    expect(store.getState().shown).toEqual([{ cue: a, translation: '[zh-CN] A' }]);
+    expect(fx.rpc).toHaveLength(2);
+    store.stop();
+  });
 });
 
 describe('video store target language change', () => {

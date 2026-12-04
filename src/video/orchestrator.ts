@@ -160,9 +160,9 @@ export interface LiveTranslatorOptions {
 export interface LiveTranslator {
   /**
    * The player now shows `cues` (empty: it cleared). Cues new since the last
-   * call join the context, and the newest one needing a translation waits for
-   * the request in flight, replacing any cue still waiting. A waiting cue no
-   * longer on screen is dropped: its reply would land off screen.
+   * call join the context, and each one needing a translation waits its turn
+   * behind the request in flight. A waiting cue no longer on screen is
+   * dropped: its reply would land off screen.
    */
   show(cues: SubtitleCue[]): void;
   dispose(): void;
@@ -179,10 +179,11 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
   const needsTranslation = opts.needsTranslation ?? (() => true);
   const controller = new AbortController();
   /**
-   * Only the newest cue still waiting is worth a request: one replaced before
-   * its turn came would land off screen.
+   * Cues waiting for a request, in the order they showed up. Every one still
+   * on screen is worth asking for (overlapping cues show together); one that
+   * left before its turn came would land off screen and is dropped.
    */
-  let next: { cue: SubtitleCue; context: string[] } | null = null;
+  let waiting: Array<{ cue: SubtitleCue; context: string[] }> = [];
   /** Every cue seen, translated or skipped, so context does not lose a line. */
   const recent: string[] = [];
   /** What the player showed at the last call. */
@@ -195,9 +196,9 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
     if (busy) return;
     busy = true;
     try {
-      while (next && !controller.signal.aborted) {
-        const { cue, context } = next;
-        next = null;
+      for (let item = waiting.shift(); item; item = waiting.shift()) {
+        if (controller.signal.aborted) return;
+        const { cue, context } = item;
         try {
           const result = await translate([{ id: 0, text: cue.text }], context, controller.signal);
           if (controller.signal.aborted) return;
@@ -217,10 +218,9 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
     show(cues) {
       const fresh = cues.filter((cue) => !onScreen.some((seen) => sameCue(seen, cue)));
       onScreen = cues;
-      const waiting = next;
-      if (waiting && !cues.some((cue) => sameCue(cue, waiting.cue))) next = null;
+      waiting = waiting.filter((item) => cues.some((cue) => sameCue(cue, item.cue)));
       for (const cue of fresh) {
-        if (needsTranslation(cue)) next = { cue, context: [...recent] };
+        if (needsTranslation(cue)) waiting.push({ cue, context: [...recent] });
         recent.push(cue.text);
         if (recent.length > contextSize) recent.shift();
       }
@@ -228,7 +228,7 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
     },
     dispose() {
       controller.abort();
-      next = null;
+      waiting = [];
     },
   };
 }
