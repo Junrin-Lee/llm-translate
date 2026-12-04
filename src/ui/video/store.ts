@@ -354,6 +354,8 @@ export async function start(): Promise<void> {
   } else {
     const liveOne = createLiveTranslator({
       translate,
+      // A cue shown again (seek back) already has its translation here.
+      needsTranslation: (cue) => !translations.has(keyOf(cue)),
       onTranslated: (cue, text) => {
         translations.set(keyOf(cue), text);
         recover();
@@ -363,13 +365,10 @@ export async function start(): Promise<void> {
     });
     liveTranslator = liveOne;
     const stopObserving = adapter.observeCues((shown) => {
-      const before = new Set(liveShown.map(keyOf));
       liveShown = shown;
-      for (const cue of shown) {
-        // A cue that was already showing is already on its way; one shown
-        // again (seek back) already has its translation here.
-        if (!before.has(keyOf(cue)) && !translations.has(keyOf(cue))) liveOne.push(cue);
-      }
+      // Clearing and cache hits count too: a cue still waiting that left the
+      // screen must not be asked for once the request in flight returns.
+      liveOne.show(shown);
       refresh();
     });
     detach.push(stopObserving);

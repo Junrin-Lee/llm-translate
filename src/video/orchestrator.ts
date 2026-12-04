@@ -148,13 +148,23 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
 export interface LiveTranslatorOptions {
   translate: TranslateCuesFn;
   contextSize?: number;
+  /**
+   * Whether a cue that just appeared still needs a request; one translated
+   * before (shown again after a seek back) only joins the context. Default: all do.
+   */
+  needsTranslation?: (cue: SubtitleCue) => boolean;
   onTranslated: (cue: SubtitleCue, text: string) => void;
   onError: (error: unknown) => void;
 }
 
 export interface LiveTranslator {
-  /** A cue just started showing. Translated one at a time; a newer cue replaces one still waiting. */
-  push(cue: SubtitleCue): void;
+  /**
+   * The player now shows `cues` (empty: it cleared). Cues new since the last
+   * call join the context, and the newest one needing a translation waits for
+   * the request in flight, replacing any cue still waiting. A waiting cue no
+   * longer on screen is dropped: its reply would land off screen.
+   */
+  show(cues: SubtitleCue[]): void;
   dispose(): void;
 }
 
@@ -166,15 +176,20 @@ export interface LiveTranslator {
 export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslator {
   const { translate, onTranslated, onError } = opts;
   const contextSize = opts.contextSize ?? 3;
+  const needsTranslation = opts.needsTranslation ?? (() => true);
   const controller = new AbortController();
   /**
-   * The player shows one caption at a time, so only the newest cue still waiting
-   * is worth a request: one replaced before its turn came would land off screen.
+   * Only the newest cue still waiting is worth a request: one replaced before
+   * its turn came would land off screen.
    */
   let next: { cue: SubtitleCue; context: string[] } | null = null;
   /** Every cue seen, translated or skipped, so context does not lose a line. */
   const recent: string[] = [];
+  /** What the player showed at the last call. */
+  let onScreen: SubtitleCue[] = [];
   let busy = false;
+
+  const sameCue = (a: SubtitleCue, b: SubtitleCue) => a.start === b.start && a.text === b.text;
 
   async function drain(): Promise<void> {
     if (busy) return;
@@ -199,10 +214,16 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
   }
 
   return {
-    push(cue) {
-      next = { cue, context: [...recent] };
-      recent.push(cue.text);
-      if (recent.length > contextSize) recent.shift();
+    show(cues) {
+      const fresh = cues.filter((cue) => !onScreen.some((seen) => sameCue(seen, cue)));
+      onScreen = cues;
+      const waiting = next;
+      if (waiting && !cues.some((cue) => sameCue(cue, waiting.cue))) next = null;
+      for (const cue of fresh) {
+        if (needsTranslation(cue)) next = { cue, context: [...recent] };
+        recent.push(cue.text);
+        if (recent.length > contextSize) recent.shift();
+      }
       void drain();
     },
     dispose() {

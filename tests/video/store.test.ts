@@ -12,6 +12,8 @@ const fx = vi.hoisted(() => ({
   rpc: [] as Array<{ texts: string[]; targetLang: string }>,
   /** What `updateSettings` waits on; the test holds it to keep a save pending. */
   saving: null as Promise<void> | null,
+  /** What the next translation request waits on before answering; cleared once taken. */
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock('@/messaging/port-client', () => ({
@@ -19,6 +21,9 @@ vi.mock('@/messaging/port-client', () => ({
     if (request.kind !== 'translate-video') throw new Error('unexpected request');
     const targetLang = request.vars.targetLang;
     fx.rpc.push({ texts: request.cues.map((c) => c.text), targetLang });
+    const gate = fx.gate;
+    fx.gate = null;
+    await gate;
     return {
       type: 'video-result',
       cues: request.cues.map((c) => ({ id: c.id, text: `[${targetLang}] ${c.text}` })),
@@ -104,6 +109,7 @@ afterEach(() => {
   fx.onSettings = null;
   fx.rpc.length = 0;
   fx.saving = null;
+  fx.gate = null;
 });
 
 describe('video store start()', () => {
@@ -203,6 +209,32 @@ describe('video store live path', () => {
     await flush();
     expect(fx.rpc).toHaveLength(1);
     expect(store.getState().shown).toEqual([{ cue: CUE, translation: '[zh-CN] old video cue' }]);
+    store.stop();
+  });
+
+  it('does not ask for a waiting cue the player replaced with one it already translated', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.start();
+    const seen: SubtitleCue = { start: 0, end: 30, text: 'seen before' };
+    const a: SubtitleCue = { start: 0, end: 30, text: 'A' };
+    const b: SubtitleCue = { start: 0, end: 30, text: 'B' };
+    fake.emit(seen);
+    await flush();
+    let answer = () => {};
+    fx.gate = new Promise<void>((r) => {
+      answer = r;
+    });
+    fake.emit(a); // in flight, held
+    await flush();
+    fake.emit(b); // waiting behind it
+    fake.emit(seen); // a seek back: already translated, b is off screen
+    answer();
+    await flush();
+    expect(fx.rpc.map((r) => r.texts)).toEqual([['seen before'], ['A']]);
+    expect(store.getState().shown).toEqual([{ cue: seen, translation: '[zh-CN] seen before' }]);
     store.stop();
   });
 

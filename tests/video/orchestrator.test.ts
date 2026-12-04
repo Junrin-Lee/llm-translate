@@ -260,9 +260,9 @@ describe('createLiveTranslator', () => {
       onError: () => {},
     });
     const [a, b, c] = track(3);
-    live.push(a);
-    live.push(b); // replaced by c before a's reply arrives
-    live.push(c);
+    live.show([a]);
+    live.show([b]); // replaced by c before a's reply arrives
+    live.show([c]);
     await flush();
     await flush();
     await flush();
@@ -282,12 +282,89 @@ describe('createLiveTranslator', () => {
       onError: (e) => errors.push(e),
     });
     const [a, b] = track(2);
-    live.push(a);
-    live.push(b);
+    live.show([a]);
+    live.show([b]);
     await flush();
     await flush();
     expect(errors).toHaveLength(1);
     expect(out).toEqual(['[[MT]] cue 1']);
+    live.dispose();
+  });
+
+  it('drops the cue waiting behind the request in flight once the player clears it', async () => {
+    let answer: (m: Map<number, string>) => void = () => {};
+    const asked: string[] = [];
+    const translate: TranslateCuesFn = (cues) => {
+      asked.push(cues[0].text);
+      return asked.length === 1
+        ? new Promise((r) => {
+            answer = r;
+          })
+        : Promise.resolve(new Map([[0, `[[MT]] ${cues[0].text}`]]));
+    };
+    const live = createLiveTranslator({ translate, onTranslated: () => {}, onError: () => {} });
+    const [a, b] = track(2);
+    live.show([a]); // in flight
+    live.show([b]); // waiting
+    live.show([]); // the player cleared: b is off screen
+    answer(new Map([[0, '[[MT]] cue 0']]));
+    await flush();
+    await flush();
+    expect(asked).toEqual(['cue 0']);
+    live.dispose();
+  });
+
+  it('drops the waiting cue when one already translated replaces it, keeping it as context', async () => {
+    let answer: (m: Map<number, string>) => void = () => {};
+    const calls: Array<{ text: string; context: string[] }> = [];
+    const translate: TranslateCuesFn = (cues, context) => {
+      calls.push({ text: cues[0].text, context });
+      return calls.length === 1
+        ? new Promise((r) => {
+            answer = r;
+          })
+        : Promise.resolve(new Map([[0, `[[MT]] ${cues[0].text}`]]));
+    };
+    const [a, b, c, d] = track(4);
+    const live = createLiveTranslator({
+      translate,
+      needsTranslation: (cue) => cue !== c, // c was translated before (seek back)
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    live.show([a]); // in flight
+    live.show([b]); // waiting
+    live.show([c]); // already translated: b is off screen and nothing new is asked
+    answer(new Map([[0, '[[MT]] cue 0']]));
+    await flush();
+    expect(calls.map((x) => x.text)).toEqual(['cue 0']);
+    live.show([d]);
+    await flush();
+    expect(calls.map((x) => x.text)).toEqual(['cue 0', 'cue 3']);
+    expect(calls[1].context).toEqual(['cue 0', 'cue 1', 'cue 2']);
+    live.dispose();
+  });
+
+  it('keeps a waiting cue that is still on screen when another one leaves', async () => {
+    let answer: (m: Map<number, string>) => void = () => {};
+    const asked: string[] = [];
+    const translate: TranslateCuesFn = (cues) => {
+      asked.push(cues[0].text);
+      return asked.length === 1
+        ? new Promise((r) => {
+            answer = r;
+          })
+        : Promise.resolve(new Map([[0, `[[MT]] ${cues[0].text}`]]));
+    };
+    const live = createLiveTranslator({ translate, onTranslated: () => {}, onError: () => {} });
+    const [a, b] = track(2);
+    live.show([a]); // in flight
+    live.show([a, b]); // b joins and waits
+    live.show([b]); // a ends; b is still showing
+    answer(new Map([[0, '[[MT]] cue 0']]));
+    await flush();
+    await flush();
+    expect(asked).toEqual(['cue 0', 'cue 1']);
     live.dispose();
   });
 });

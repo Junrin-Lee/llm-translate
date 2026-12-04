@@ -469,3 +469,43 @@ test('overlapping <track> cues: seeking back to where only the first shows keeps
     await ext.context.close();
   }
 });
+
+test('a cue waiting behind the request in flight is not asked for once the player clears it', async () => {
+  const ext = await launchWithExtension();
+  // The first cue's request gets no answer until released.
+  let releaseFirst = () => {};
+  const firstHeld = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    let held = false;
+    await ext.context.route('**/v1/chat/completions', async (route) => {
+      if (!held) {
+        held = true;
+        await firstHeld;
+      }
+      await route.continue().catch(() => {});
+    });
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-cues.html`);
+    await page.locator('.llmt-video-toggle').click();
+    const original = page.locator('.llmt-video .llmt-video__original');
+
+    await seekTo(page, 1); // first cue: asked, held
+    await expect.poll(() => sent.length).toBe(1);
+    await seekTo(page, 4); // second cue: waits behind the first
+    await expect(original).toContainText('really long trunks');
+    await seekTo(page, 11); // past every cue: the player cleared
+    await expect(original).toHaveCount(0);
+
+    releaseFirst();
+    await page.waitForTimeout(1500);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('front of the elephants');
+  } finally {
+    releaseFirst();
+    await ext.context.close();
+  }
+});
