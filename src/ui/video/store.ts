@@ -119,6 +119,9 @@ export function getState(): VideoState {
   return state;
 }
 
+/** A session exists: detecting, loading its track, or running. */
+const running = () => state.status !== 'idle' && state.status !== 'unavailable';
+
 const translate: TranslateCuesFn = async (items, context, signal) => {
   const event = await runRpc(
     {
@@ -218,14 +221,15 @@ export async function watch(): Promise<void> {
     // Translations held so far are in the old language, and the toggle may not
     // belong on this video any more: drop the session and let the probe decide
     // again (a remembered site starts again in the new language on its own).
-    if (langChanged && state.status !== 'idle' && state.status !== 'unavailable') stop();
+    if (langChanged && running()) stop();
     if (!adapter) scheduleProbe();
   });
 
   installHistoryPatch();
   const onNavigate = () => {
-    // A SPA moved to another video: whatever ran belongs to the old one.
-    if (adapter) stop();
+    // A SPA moved to another video: whatever ran belongs to the old one, even a
+    // start still detecting (it has no adapter yet but would attach to the old video).
+    if (running()) stop();
     scheduleProbe();
   };
   window.addEventListener(LOCATION_EVENT, onNavigate);
@@ -285,7 +289,7 @@ function followFullscreen(): void {
 
 /** Start on this page's main video. No-op while already running. */
 export async function start(): Promise<void> {
-  if (state.status !== 'idle' && state.status !== 'unavailable') return;
+  if (running()) return;
   const id = ++session;
   const live = () => id === session;
   setState({ status: 'detecting', error: undefined });
@@ -435,6 +439,9 @@ export function stop(): void {
  * remembered list is what makes the next video on the same site start on its own.
  */
 export async function setEnabled(on: boolean): Promise<void> {
+  // Off takes effect before the save: a track that loads while it is pending
+  // must find its session already gone.
+  if (!on) stop();
   settings ??= await getSettings();
   const host = location.hostname;
   const current = rememberedSites();
@@ -445,7 +452,6 @@ export async function setEnabled(on: boolean): Promise<void> {
     await updateSettings({ siteRules: settings.siteRules });
   }
   if (on) await start();
-  else stop();
 }
 
 /** Bilingual or translation-only for the overlay; its own setting, not the page's. */
@@ -457,6 +463,5 @@ export async function setVideoMode(mode: PageMode): Promise<void> {
 }
 
 export function toggle(): void {
-  const running = state.status !== 'idle' && state.status !== 'unavailable';
-  void setEnabled(!running);
+  void setEnabled(!running());
 }

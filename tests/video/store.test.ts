@@ -10,6 +10,8 @@ const fx = vi.hoisted(() => ({
   settings: null as AppSettings | null,
   onSettings: null as ((next: AppSettings) => void) | null,
   rpc: [] as Array<{ texts: string[]; targetLang: string }>,
+  /** What `updateSettings` waits on; the test holds it to keep a save pending. */
+  saving: null as Promise<void> | null,
 }));
 
 vi.mock('@/messaging/port-client', () => ({
@@ -25,7 +27,9 @@ vi.mock('@/messaging/port-client', () => ({
 }));
 vi.mock('@/storage', () => ({
   getSettings: async () => fx.settings,
-  updateSettings: async () => {},
+  updateSettings: async () => {
+    await fx.saving;
+  },
   watchSettings: (cb: (next: AppSettings) => void) => {
     fx.onSettings = cb;
   },
@@ -97,6 +101,7 @@ afterEach(() => {
   fx.adapter = null;
   fx.onSettings = null;
   fx.rpc.length = 0;
+  fx.saving = null;
 });
 
 describe('video store start()', () => {
@@ -129,6 +134,56 @@ describe('video store start()', () => {
     warn.mockRestore();
     expect(store.getState().status).toBe('idle');
     expect(fx.rpc).toEqual([]);
+  });
+
+  it('sends nothing when the track loads while the switch-off is still being saved', async () => {
+    fx.settings = settingsWith('zh-CN', [location.hostname]);
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = fake.adapter;
+    const starting = store.start();
+    await fake.loading;
+    let saved = () => {};
+    fx.saving = new Promise<void>((r) => {
+      saved = r;
+    });
+    const switchingOff = store.setEnabled(false);
+    // The session is gone as soon as the switch goes off, not once it is saved.
+    expect(store.getState().status).toBe('idle');
+    fake.resolve([CUE]);
+    await starting;
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    saved();
+    await switchingOff;
+    expect(store.getState().status).toBe('idle');
+  });
+
+  it('drops a start still detecting when the page navigates to another video', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    let detected: (info: TrackInfo) => void = () => {};
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = { ...fake.adapter, detect: async () => null };
+    await store.watch();
+    fx.adapter = {
+      ...fake.adapter,
+      detect: () =>
+        new Promise<TrackInfo>((r) => {
+          detected = r;
+        }),
+    };
+    const starting = store.start();
+    await flush();
+    expect(store.getState().status).toBe('detecting');
+    window.dispatchEvent(new Event('llmt-location-change'));
+    expect(store.getState().status).toBe('idle');
+    detected({ lang: 'en', complete: true });
+    await starting;
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    expect(store.getState().status).toBe('idle');
+    store.stop();
   });
 });
 
