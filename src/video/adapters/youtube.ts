@@ -148,6 +148,9 @@ export function createYoutubeAdapter(
         reject(new Error('YouTube did not request its captions in time'));
       }, captureTimeoutMs);
       const off = bridge.onTimedtext((url) => {
+        // Toggling CC can replay the URL just refused (or one for another
+        // video, or past `expire`) before the new one; keep waiting for that.
+        if (!reusable(url, state.videoId)) return;
         clearTimeout(timer);
         clearTimeout(retry);
         off();

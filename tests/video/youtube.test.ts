@@ -222,7 +222,8 @@ describe('createYoutubeAdapter', () => {
       });
       return { ok: true, status: 200, text: async () => body } as Response;
     });
-    const adapter = createYoutubeAdapter(video, { ...bridgeWith(state, [SIGNED]), fetch });
+    const captured = signedUntil(Date.now() / 1000 + 3600);
+    const adapter = createYoutubeAdapter(video, { ...bridgeWith(state, [captured]), fetch });
     expect(await adapter?.detect()).toEqual({
       lang: 'en',
       label: 'English (auto)',
@@ -331,6 +332,33 @@ describe('createYoutubeAdapter', () => {
     });
     await expect(adapter?.loadTrack()).rejects.toThrow('403');
     expect(await adapter?.loadTrack()).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+  });
+
+  it('waits past captured URLs it cannot use for one that fits this video', async () => {
+    const video = player();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    const refused = signedUntil(Date.now() / 1000 + 3600);
+    const expired = `${signedUntil(Date.now() / 1000 - 60)}&expired=1`;
+    const otherVideo = `${refused.replace('v=abc', 'v=xyz')}&other=1`;
+    const fresh = `${signedUntil(Date.now() / 1000 + 3600)}&fresh=1`;
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: refused };
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes('fresh=1')
+        ? okJson3()
+        : ({ ok: true, status: 200, text: async () => '' } as Response),
+    );
+    // While CC toggles, the player reports the old URL again before the new one.
+    const adapter = createYoutubeAdapter(video, {
+      ...bridgeWith(state, [refused, expired, otherVideo, fresh]),
+      fetch,
+      captureTimeoutMs: 200,
+    });
+    await expect(adapter?.loadTrack()).rejects.toThrow('empty');
+    expect(await adapter?.loadTrack()).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.not.stringContaining('fresh=1'),
+      expect.stringContaining('fresh=1'),
+    ]);
   });
 
   it('does not reuse a cached URL whose expire time has passed', async () => {
