@@ -29,8 +29,16 @@ export function observeCaptionText(opts: CaptionDomOptions): () => void {
   const settleMs = opts.settleMs ?? CAPTION_SETTLE_MS;
   let lastEmitted = '';
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The text the running timer is waiting on. */
+  let settling = '';
   const settle = () => {
+    // The whole player is watched, so a caption layer it rebuilds is still
+    // seen; but only a change in the caption text restarts the wait, or the
+    // rest of the player's churn (progress bar, tooltips) would put it off.
+    const now = readText();
+    if (now === (timer ? settling : lastEmitted)) return;
     if (timer) clearTimeout(timer);
+    settling = now;
     timer = setTimeout(() => {
       timer = null;
       const text = readText();

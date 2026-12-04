@@ -51,6 +51,35 @@ describe('observeCaptionText', () => {
     off();
   });
 
+  it('is not held back by changes elsewhere in the player that leave the caption text alone', async () => {
+    const { root, seen, off } = setup('paused caption');
+    // Something else in the player (progress bar, tooltip) keeps changing,
+    // faster than the settle delay, while the caption stays as it is.
+    const churn = setInterval(() => {
+      const other = document.createElement('i');
+      root.appendChild(other);
+      other.remove();
+    }, 5);
+    try {
+      await sleep(120);
+      expect(seen).toEqual(['paused caption']);
+    } finally {
+      clearInterval(churn);
+      off();
+    }
+  });
+
+  it('reports a caption layer the player tore down and rebuilt with new text', async () => {
+    const { root, seen, off } = setup('first line');
+    await sleep(60);
+    const rebuilt = document.createElement('div');
+    rebuilt.textContent = 'second line';
+    root.replaceChildren(rebuilt);
+    await sleep(60);
+    expect(seen).toEqual(['first line', 'second line']);
+    off();
+  });
+
   it('stops reporting once disposed', async () => {
     const { root, seen, off } = setup('first');
     off();
