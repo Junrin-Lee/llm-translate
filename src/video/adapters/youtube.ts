@@ -17,7 +17,7 @@ const SIGNATURE_REJECTED = new Set([401, 403]);
  * tests may mock them, and only the manual smoke checks them against the real
  * player (ADR-0008).
  */
-const YT_PLAYER_SELECTORS = {
+export const YT_PLAYER_SELECTORS = {
   player: '#movie_player',
   ccButton: '#movie_player .ytp-subtitles-button',
   captionWindow: '#movie_player .ytp-caption-window-container',

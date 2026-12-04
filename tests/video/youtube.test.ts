@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { createYoutubeAdapter, pickOriginalTrack, trackUrl } from '@/video/adapters/youtube';
+import {
+  createYoutubeAdapter,
+  pickOriginalTrack,
+  trackUrl,
+  YT_PLAYER_SELECTORS,
+} from '@/video/adapters/youtube';
 import { createHookBridge } from '@/video/youtube/bridge';
 import { parseJson3 } from '@/video/youtube/json3';
 import {
@@ -180,12 +185,41 @@ describe('createHookBridge', () => {
 });
 
 describe('createYoutubeAdapter', () => {
+  /** The id or class named by the last part of a selector (`#a .b` gives `b`). */
+  const lastName = (selector: string) => (selector.split(' ').at(-1) ?? '').replace(/^[#.]/, '');
+
+  // A mock of the player's markup, built from the adapter's own selectors so no
+  // site class name is pinned here; the real player's DOM is checked by the
+  // manual smoke (ADR-0008).
   function player(): HTMLVideoElement {
-    document.body.innerHTML =
-      '<div id="movie_player"><video id="v"></video>' +
-      '<button class="ytp-subtitles-button" aria-pressed="false"></button>' +
-      '<div class="ytp-caption-window-container"></div></div>';
-    return document.getElementById('v') as HTMLVideoElement;
+    const root = document.createElement('div');
+    root.id = lastName(YT_PLAYER_SELECTORS.player);
+    const video = document.createElement('video');
+    video.id = 'v';
+    const button = document.createElement('button');
+    button.className = lastName(YT_PLAYER_SELECTORS.ccButton);
+    button.setAttribute('aria-pressed', 'false');
+    const captions = document.createElement('div');
+    captions.className = lastName(YT_PLAYER_SELECTORS.captionWindow);
+    root.append(video, button, captions);
+    document.body.replaceChildren(root);
+    return video;
+  }
+
+  const ccButton = () => document.querySelector(YT_PLAYER_SELECTORS.ccButton) as HTMLElement;
+  const captionWindow = () =>
+    document.querySelector(YT_PLAYER_SELECTORS.captionWindow) as HTMLElement;
+
+  /** Put caption segments on the caption window, as the player draws them. */
+  function showCaption(...texts: string[]): void {
+    captionWindow().replaceChildren(
+      ...texts.map((text) => {
+        const segment = document.createElement('span');
+        segment.className = lastName(YT_PLAYER_SELECTORS.captionSegment);
+        segment.textContent = text;
+        return segment;
+      }),
+    );
   }
 
   const bridgeWith = (state: YtPlayerState | null, timedtext: string[] = []) => {
@@ -236,9 +270,7 @@ describe('createYoutubeAdapter', () => {
     expect(requested.searchParams.get('kind')).toBe('asr');
     expect(requested.searchParams.get('pot')).toBe('P');
     // CC was switched on to make the player request its captions.
-    expect(document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed')).toBe(
-      'false',
-    );
+    expect(ccButton().getAttribute('aria-pressed')).toBe('false');
   });
 
   it('stays silent while the player still answers for the previous video', async () => {
@@ -382,7 +414,7 @@ describe('createYoutubeAdapter', () => {
     try {
       const video = player();
       Object.defineProperty(video, 'readyState', { value: 1 });
-      const button = document.querySelector('.ytp-subtitles-button') as HTMLElement;
+      const button = ccButton();
       button.addEventListener('click', () => {
         const on = button.getAttribute('aria-pressed') === 'true';
         button.setAttribute('aria-pressed', String(!on));
@@ -417,7 +449,7 @@ describe('createYoutubeAdapter', () => {
     try {
       const video = player();
       Object.defineProperty(video, 'readyState', { value: 1 });
-      const button = document.querySelector('.ytp-subtitles-button') as HTMLElement;
+      const button = ccButton();
       button.setAttribute('aria-pressed', 'true'); // the user had CC on
       let clicks = 0;
       button.addEventListener('click', () => {
@@ -495,11 +527,7 @@ describe('createYoutubeAdapter', () => {
 
   it('reports the caption already on screen when observing starts, with no DOM change', async () => {
     const video = player();
-    const container = document.querySelector('.ytp-caption-window-container') as HTMLElement;
-    const segment = document.createElement('span');
-    segment.className = 'ytp-caption-segment';
-    segment.textContent = 'paused caption';
-    container.appendChild(segment);
+    showCaption('paused caption');
     const adapter = createYoutubeAdapter(video, bridgeWith(null));
     if (!adapter) throw new Error('no adapter');
     // Paused: the player will not touch its caption layer until playback resumes.
@@ -515,15 +543,15 @@ describe('createYoutubeAdapter', () => {
     if (!adapter) throw new Error('no adapter');
     const cues: string[] = [];
     const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
-    const container = document.querySelector('.ytp-caption-window-container') as HTMLElement;
-    container.innerHTML = '<span class="ytp-caption-segment">hello</span>';
+    const container = captionWindow();
+    showCaption('hello');
     await new Promise((r) => setTimeout(r, 50));
-    container.innerHTML = '<span class="ytp-caption-segment">hello there</span>';
+    showCaption('hello there');
     // Poll rather than sleep a fixed time: the 400 ms settle delay leaves too
     // little margin under a loaded test run.
     await vi.waitFor(() => expect(cues).toEqual(['hello there']), { timeout: 3000 });
     // The player clearing its caption area is reported as an empty cue, once.
-    container.innerHTML = '';
+    showCaption();
     await vi.waitFor(() => expect(cues).toEqual(['hello there', '']), { timeout: 3000 });
     off();
 
