@@ -251,8 +251,13 @@ test('switching the toggle off stops drawing and translating: seeking to cues st
     const toggle = page.locator('.llmt-video-toggle');
     const overlay = page.locator('.llmt-video');
 
+    // No seek before the switch-off: the window opens wherever the playhead is
+    // when the track has loaded, and a seek also gives failed cues another try,
+    // either of which would move the batches this test counts. At 0 s the first
+    // batch is cues 0–19 and Early line 01 is on screen.
     await toggle.click();
-    await seekTo(page, 1);
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(1);
+    expect(askedCueIds(sent[0])).toEqual(Array.from({ length: 20 }, (_, i) => i));
     await expect(overlay.locator('.llmt-video__translation')).toContainText('[[MT]] Early line');
     await expect.poll(() => sent.length).toBe(2);
     expect(askedCueIds(sent[1])).toEqual([20, 21, 22, 23]);
