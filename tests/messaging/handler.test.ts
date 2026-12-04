@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createAnthropicClient } from '@/llm/anthropic';
+import { createOpenAiClient } from '@/llm/openai';
 import {
   LlmError,
   type LlmProvider,
@@ -6,8 +8,6 @@ import {
   type ResolvedProfile,
   type TranslationClient,
 } from '@/llm/types';
-import { createAnthropicClient } from '@/llm/anthropic';
-import { createOpenAiClient } from '@/llm/openai';
 import { handleRequest } from '@/messaging/handler';
 import type { BgEvent, BgRequest } from '@/messaging/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '@/storage/schema';
