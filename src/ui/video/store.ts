@@ -222,6 +222,12 @@ export async function watch(): Promise<void> {
     // belong on this video any more: drop the session and let the probe decide
     // again (a remembered site starts again in the new language on its own).
     if (langChanged && running()) stop();
+    if (langChanged) {
+      // Until the probe has looked again the video may already be in the new
+      // language: no toggle to click in the meantime.
+      candidate = null;
+      setState({ available: false });
+    }
     if (!adapter) scheduleProbe();
   });
 
@@ -302,6 +308,13 @@ export async function start(): Promise<void> {
   if (!found || !info) {
     cleanup();
     setState({ status: 'unavailable' });
+    return;
+  }
+  if (sameLanguage(info.lang, targetLang())) {
+    // Nothing to translate (the target changed since the toggle was shown, or
+    // a shortcut asked): hide the toggle as the probe would.
+    candidate = null;
+    setState({ status: 'idle', available: false });
     return;
   }
   adapter = found;

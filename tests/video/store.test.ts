@@ -310,4 +310,41 @@ describe('video store target language change', () => {
     expect(store.getState().available).toBe(false);
     expect(store.getState().status).toBe('idle');
   });
+
+  it('start() does nothing for a track already in the target language', async () => {
+    fx.settings = settingsWith('en');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en-US', complete: false });
+    fx.adapter = fake.adapter;
+    await store.start();
+    fake.emit(CUE);
+    await flush();
+    expect(fx.rpc).toEqual([]);
+    expect(store.getState().status).toBe('idle');
+    expect(store.getState().available).toBe(false);
+  });
+
+  it('hides the toggle at once on a language change, so a click before the probe cannot start', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.watch();
+    await store.setEnabled(true);
+    fake.emit(CUE);
+    await flush();
+    expect(fx.rpc).toEqual([{ texts: ['old video cue'], targetLang: 'zh-CN' }]);
+
+    fx.onSettings?.(settingsWith('en', [location.hostname]));
+    // Until the probe has looked again, the toggle may not belong on this video.
+    expect(store.getState().available).toBe(false);
+    // A click that still lands (or a shortcut) checks the language itself.
+    await store.setEnabled(true);
+    fake.emit({ ...CUE, start: 1 });
+    await flush();
+    expect(fx.rpc.filter((r) => r.targetLang === 'en')).toEqual([]);
+    expect(store.getState().status).toBe('idle');
+    expect(store.getState().available).toBe(false);
+    store.stop();
+  });
 });
