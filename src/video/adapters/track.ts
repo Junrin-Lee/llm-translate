@@ -123,24 +123,28 @@ export function createTrackAdapter(
     observeCues(listener: CueListener): () => void {
       if (!textTrack) return () => {};
       ensureLoading();
-      const seen = new Set<string>();
+      // Only cues still active since the last change are skipped: one that went
+      // away and comes back (a seek back) is reported again.
+      let showing = new Set<string>();
       const onChange = () => {
         const active = textTrack.activeCues;
         if (!active) return;
         if (active.length === 0) {
+          showing = new Set();
           // Nothing showing any more (see CueListener).
           const now = video.currentTime;
           listener({ start: now, end: now, text: '' });
           return;
         }
+        const current = new Set<string>();
         for (let i = 0; i < active.length; i += 1) {
           const cue = cueFromVtt(active[i]);
           if (!cue) continue;
           const key = `${cue.start}:${cue.text}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          listener(cue);
+          current.add(key);
+          if (!showing.has(key)) listener(cue);
         }
+        showing = current;
       };
       textTrack.addEventListener('cuechange', onChange);
       return () => textTrack.removeEventListener('cuechange', onChange);

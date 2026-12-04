@@ -112,3 +112,39 @@ describe('findAdapter / pickVideo', () => {
     expect(site.create).not.toHaveBeenCalled();
   });
 });
+
+describe('createTrackAdapter observeCues', () => {
+  /** A stand-in TextTrack: happy-dom has none, so cues are driven by hand. */
+  function fakeTrack(video: HTMLVideoElement) {
+    const element = video.querySelector('track') as HTMLTrackElement;
+    const textTrack = Object.assign(new EventTarget(), {
+      mode: 'showing' as TextTrackMode,
+      cues: null,
+      activeCues: [] as unknown as TextTrackCueList,
+    });
+    Object.defineProperty(element, 'track', { value: textTrack });
+    const show = (...cues: Array<[number, number, string]>) => {
+      textTrack.activeCues = cues.map(([startTime, endTime, text]) => ({
+        startTime,
+        endTime,
+        text,
+      })) as unknown as TextTrackCueList;
+      textTrack.dispatchEvent(new Event('cuechange'));
+    };
+    return { show };
+  }
+
+  it('reports a cue again when a seek back makes it active a second time', () => {
+    const video = videoWith('<track kind="subtitles" srclang="en" src="en.vtt">');
+    const { show } = fakeTrack(video);
+    const adapter = createTrackAdapter(video, { fetch: okFetch(), loadTimeoutMs: 0 });
+    const seen: string[] = [];
+    const off = adapter?.observeCues((cue) => seen.push(cue.text));
+    show([0, 1, 'Hello']);
+    show([0, 1, 'Hello'], [0.5, 2, 'World']); // overlap: only the new one is reported
+    show();
+    show([0, 1, 'Hello']); // the user dragged back
+    expect(seen).toEqual(['Hello', 'World', '', 'Hello']);
+    off?.();
+  });
+});

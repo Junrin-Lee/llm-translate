@@ -132,6 +132,24 @@ describe('video store start()', () => {
   });
 });
 
+describe('video store live path', () => {
+  it('reuses a translation it already has when a cue shows again after a seek back', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.start();
+    fake.emit(CUE);
+    await flush();
+    fake.emit({ start: 3, end: 3, text: '' });
+    fake.emit(CUE);
+    await flush();
+    expect(fx.rpc).toHaveLength(1);
+    expect(store.getState().shown).toEqual([{ cue: CUE, translation: '[zh-CN] old video cue' }]);
+    store.stop();
+  });
+});
+
 describe('video store target language change', () => {
   it('restarts in the new language instead of mixing old and new translations', async () => {
     fx.settings = settingsWith('zh-CN');

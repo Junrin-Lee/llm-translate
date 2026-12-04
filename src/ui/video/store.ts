@@ -361,7 +361,8 @@ export async function start(): Promise<void> {
     const stopObserving = adapter.observeCues((cue) => {
       // The player shows one caption at a time; an empty cue means it cleared.
       liveShown = cue.text ? [cue] : [];
-      if (cue.text) liveOne.push(cue);
+      // A cue shown again (seek back) already has its translation here.
+      if (cue.text && !translations.has(keyOf(cue))) liveOne.push(cue);
       refresh();
     });
     detach.push(stopObserving);
