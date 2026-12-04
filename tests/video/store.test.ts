@@ -128,6 +128,31 @@ describe('video store start()', () => {
     expect(store.getState().status).toBe('idle');
   });
 
+  it('aborts the track load when switched off, before the native captions are put back', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    const order: string[] = [];
+    let signal: AbortSignal | undefined;
+    fx.adapter = {
+      ...fake.adapter,
+      loadTrack: (s) => {
+        signal = s;
+        s?.addEventListener('abort', () => order.push('abort'));
+        return fake.adapter.loadTrack(s);
+      },
+      suppressNative: (on) => order.push(on ? 'hide' : 'restore'),
+    };
+    const starting = store.start();
+    await fake.loading;
+    expect(signal?.aborted).toBe(false);
+    await store.setEnabled(false);
+    expect(signal?.aborted).toBe(true);
+    expect(order).toEqual(['hide', 'abort', 'restore']);
+    fake.reject(new Error('aborted'));
+    await starting;
+  });
+
   it('settles quietly when the stale load fails after the switch went off', async () => {
     fx.settings = settingsWith('zh-CN');
     const store = await loadStore();

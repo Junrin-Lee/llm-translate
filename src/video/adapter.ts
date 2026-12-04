@@ -40,8 +40,13 @@ export interface SiteAdapter {
   readonly video: HTMLVideoElement;
   /** Null when the page has no usable subtitle track right now. */
   detect(): Promise<TrackInfo | null>;
-  /** Every cue in playback order. Rejects when `detect()` said `complete: false`. */
-  loadTrack(): Promise<SubtitleCue[]>;
+  /**
+   * Every cue in playback order. Rejects when `detect()` said `complete: false`.
+   * Aborting `signal` means the caller no longer wants the track: whatever the
+   * adapter still has scheduled for it (timers, clicks on the player) is
+   * cancelled and the promise rejects.
+   */
+  loadTrack(signal?: AbortSignal): Promise<SubtitleCue[]>;
   /**
    * Degraded path: call `listener` with the cues showing each time they change.
    * Returns a disposer. Used when the whole track cannot be obtained.

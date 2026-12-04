@@ -104,6 +104,8 @@ let session = 0;
  * and must neither offer the toggle nor start.
  */
 let navigation = 0;
+/** Aborted when the session ends, so an adapter drops work still pending for it. */
+let sessionAbort: AbortController | null = null;
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
 const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
@@ -311,6 +313,8 @@ export async function start(): Promise<void> {
   if (running()) return;
   const id = ++session;
   const live = () => id === session;
+  sessionAbort = new AbortController();
+  const { signal } = sessionAbort;
   setState({ status: 'detecting', error: undefined });
   settings ??= await getSettings();
   if (!live()) return;
@@ -365,7 +369,7 @@ export async function start(): Promise<void> {
   let whole: SubtitleCue[] = [];
   if (info.complete) {
     try {
-      whole = await adapter.loadTrack();
+      whole = await adapter.loadTrack(signal);
     } catch (error) {
       if (!live()) return;
       // The track said it was complete but could not be read: fall through to
@@ -415,7 +419,7 @@ export async function start(): Promise<void> {
         retrying = true;
         attempt += 1;
         try {
-          const track = await current.loadTrack();
+          const track = await current.loadTrack(signal);
           if (!live() || track.length === 0) return;
           video.removeEventListener('timeupdate', retryWholeTrack);
           stopObserving();
@@ -449,6 +453,11 @@ function cleanup(): void {
   liveTranslator = null;
   for (const off of detach) off();
   detach = [];
+  // Cancel what the adapter still has scheduled for this session (YouTube's
+  // CC nudges) before the native captions are put back, or a late click
+  // would switch them on again afterwards.
+  sessionAbort?.abort();
+  sessionAbort = null;
   adapter?.suppressNative?.(false);
   adapter = null;
   cues = [];

@@ -377,6 +377,78 @@ describe('createYoutubeAdapter', () => {
     expect(String(fetch.mock.calls[0]?.[0])).toContain('fresh=1');
   });
 
+  it('cancels the capture and its pending CC clicks when the load is aborted', async () => {
+    vi.useFakeTimers();
+    try {
+      const video = player();
+      Object.defineProperty(video, 'readyState', { value: 1 });
+      const button = document.querySelector('.ytp-subtitles-button') as HTMLElement;
+      button.addEventListener('click', () => {
+        const on = button.getAttribute('aria-pressed') === 'true';
+        button.setAttribute('aria-pressed', String(!on));
+      });
+      // The player never reports its captions: the capture keeps waiting.
+      const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: null };
+      const adapter = createYoutubeAdapter(video, bridgeWith(state));
+      if (!adapter) throw new Error('no adapter');
+      const controller = new AbortController();
+      const loading = adapter.loadTrack(controller.signal);
+      const settled = loading.then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      expect(button.getAttribute('aria-pressed')).toBe('true'); // switched on to capture
+      // Translation goes off: the caller aborts, then puts CC back.
+      controller.abort();
+      adapter.suppressNative?.(false);
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await settled).toBe('rejected');
+      // Neither the retry nudge nor the capture timeout touched CC again.
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the delayed re-click of an off-then-on nudge when the load is aborted', async () => {
+    vi.useFakeTimers();
+    try {
+      const video = player();
+      Object.defineProperty(video, 'readyState', { value: 1 });
+      const button = document.querySelector('.ytp-subtitles-button') as HTMLElement;
+      button.setAttribute('aria-pressed', 'true'); // the user had CC on
+      let clicks = 0;
+      button.addEventListener('click', () => {
+        clicks += 1;
+        const on = button.getAttribute('aria-pressed') === 'true';
+        button.setAttribute('aria-pressed', String(!on));
+      });
+      const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: null };
+      const adapter = createYoutubeAdapter(video, bridgeWith(state));
+      if (!adapter) throw new Error('no adapter');
+      const controller = new AbortController();
+      const settled = adapter.loadTrack(controller.signal).then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(button.getAttribute('aria-pressed')).toBe('false'); // off, on again in 300 ms
+      controller.abort();
+      adapter.suppressNative?.(false);
+      expect(button.getAttribute('aria-pressed')).toBe('true'); // back as the user had it
+      const clicksAtStop = clicks;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await settled).toBe('rejected');
+      // Neither the 300 ms re-click nor the retry nudge fired afterwards.
+      expect(clicks).toBe(clicksAtStop);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('falls back to the CC button when the hook does not answer', async () => {
     const video = player();
     const adapter = createYoutubeAdapter(video, bridgeWith(null));

@@ -103,12 +103,16 @@ export function createYoutubeAdapter(
    * toggle it off and on again.
    */
   /** Toggle CC so the player (re)requests its track: off-then-on when it is already on. */
-  function nudgeCc(): void {
+  function nudgeCc(signal?: AbortSignal): void {
     const button = ccButton();
     if (!button) return;
     if (ccIsOn()) {
       button.click();
-      setTimeout(() => button.click(), 300);
+      // A load given up in between must not switch CC back on behind the
+      // caller, which has already restored the user's own state.
+      setTimeout(() => {
+        if (!signal?.aborted) button.click();
+      }, 300);
     } else {
       button.click();
     }
@@ -137,30 +141,39 @@ export function createYoutubeAdapter(
     return !(expire > 0 && expire * 1000 <= Date.now());
   }
 
-  async function waitForSignedUrl(state: YtPlayerState): Promise<string> {
+  async function waitForSignedUrl(state: YtPlayerState, signal?: AbortSignal): Promise<string> {
     const current = state.timedtext;
     if (reusable(current, state.videoId)) return current;
     await waitForPlayerReady();
+    if (signal?.aborted) throw new Error('caption capture cancelled');
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const finish = () => {
+        clearTimeout(timer);
         clearTimeout(retry);
         off();
+        signal?.removeEventListener('abort', cancel);
+      };
+      const cancel = () => {
+        finish();
+        reject(new Error('caption capture cancelled'));
+      };
+      const timer = setTimeout(() => {
+        finish();
         reject(new Error('YouTube did not request its captions in time'));
       }, captureTimeoutMs);
       const off = bridge.onTimedtext((url) => {
         // Toggling CC can replay the URL just refused (or one for another
         // video, or past `expire`) before the new one; keep waiting for that.
         if (!reusable(url, state.videoId)) return;
-        clearTimeout(timer);
-        clearTimeout(retry);
-        off();
+        finish();
         resolve(url);
       });
       if (ccWasOn === null) ccWasOn = ccIsOn();
-      nudgeCc();
+      nudgeCc(signal);
       // A click that landed before the player was listening is silently lost;
       // one more nudge covers the page-load race.
-      const retry = setTimeout(nudgeCc, CAPTURE_RETRY_MS);
+      const retry = setTimeout(() => nudgeCc(signal), CAPTURE_RETRY_MS);
+      signal?.addEventListener('abort', cancel, { once: true });
     });
   }
 
@@ -187,13 +200,13 @@ export function createYoutubeAdapter(
       if (!button || getComputedStyle(button).display === 'none') return null;
       return { lang: null, complete: false };
     },
-    async loadTrack(): Promise<SubtitleCue[]> {
+    async loadTrack(signal?: AbortSignal): Promise<SubtitleCue[]> {
       const state = await bridge.getState();
       if (!state) throw new Error('YouTube hook unavailable');
       chosen ??= pickOriginalTrack(state.tracks);
       if (!chosen) throw new Error('no caption track');
-      const signed = await waitForSignedUrl(state);
-      const res = await doFetch(trackUrl(signed, chosen));
+      const signed = await waitForSignedUrl(state, signal);
+      const res = await doFetch(trackUrl(signed, chosen), { signal });
       if (!res.ok) {
         // Only a rejected signature makes the URL worthless; a server hiccup
         // (5xx, 429) is retried with the same URL, which the player may never resend.
