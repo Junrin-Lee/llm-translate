@@ -198,7 +198,7 @@ v1(到 v0.3.0 为止)把连接、模型和参数装在一条扁平的 `ProviderP
 | 任务 | 内容 | 验收 |
 |---|---|---|
 | V1 Schema + 路由 | `TranslateFeature` 加 `video`;`ProfileDefaults.video?` 回落 `global`;`PromptOverrides.videoBatch`;`resolveProfileFrom`、`pruneDefaults`、导入导出及其测试覆盖新功能 | 单测绿;没有 `video` 字段的 v2 设置文件照常加载 |
-| V2 设置页 | DefaultsPanel 多一行"视频字幕";PromptsPanel 多 `videoBatch` 编辑器;Provider 表单多"Index-Translate (bilibili 公开 API)"预设,预填协议 / Base URL / 模型名,标注第三方免费服务、无 SLA;en + zh-CN i18n;隐私政策补一句 | 预设只填表单,绝不自行添加 provider |
+| V2 设置页 | DefaultsPanel 多一行"视频字幕";PromptsPanel 多 `videoBatch` 编辑器;Provider 表单多"Index-Translate (bilibili 公开 API)"预设,点击后添加该 Provider 和模型(协议 / Base URL / 模型名已填好),标注第三方免费服务、无 SLA;en + zh-CN i18n;隐私政策补一句 | 点击预设才添加 Provider 和模型;此前没有任何模型时,该模型成为全局默认;安装时不自动添加 |
 | V3 适配器接口 + 通用 `<track>` | `src/video/adapter.ts`:`detect(): TrackInfo \| null`(语言、是否能拿整条轨道)、`loadTrack(): Cue[]`、降级路径用的 `observeCues(cb)`、`mount(overlay)`;通用适配器从 `<track>` 元素读 WebVTT(同源与 `crossorigin` 两种情况) | 带 `<track>` 的 Playwright fixture 页能显示 mock LLM 翻出的字幕 |
 | V4 编排器 + 叠加层 | 从播放位置往后约 3 分钟滚动预翻;约 20 条一批编号送入,带上一批末尾作上下文;跳进度重置窗口;`TranslationCache` 按字幕文本缓存;叠加层跟随 `pageMode`(双语 / 替换);某批失败只显示原字幕并把开关置为错误态,不弹 toast | 回拖进度不产生新请求;mock 返回 500 时出现错误态 |
 | V5 入口开关 | 浮在播放器上的开关,仅当字幕轨语言与 `targetLang` 不同时显示,默认关,在 `siteRules` 里按域名记住 | 语言相同时无开关;状态刷新后保留 |
