@@ -126,9 +126,12 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
       for (const index of Array.from(failed)) {
         if (inWindow(index)) failed.delete(index);
       }
-      // The batch in flight belongs to the window left behind: drop it rather
-      // than make the new position wait for it (ADR-0008: a jump reopens the window).
-      if (current && !current.batch.some((item) => inWindow(item.id))) {
+      // Unless the batch in flight holds the first cue the new position needs,
+      // it belongs to the window left behind (or lies past cues a seek back
+      // uncovered): drop it rather than make the new position wait for it
+      // (ADR-0008: a jump reopens the window).
+      const first = nextIndex();
+      if (current && !current.batch.some((item) => item.id === first)) {
         current.controller.abort();
         current = null;
       }

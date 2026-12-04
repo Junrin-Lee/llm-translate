@@ -391,3 +391,50 @@ test('a <track> cue shown again after seeking back is drawn again with its trans
     await ext.context.close();
   }
 });
+
+test('a seek back ahead of the batch in flight drops it and translates the new position first', async () => {
+  const ext = await launchWithExtension();
+  // The first batch (the four late lines) gets no answer until released.
+  let releaseFirst = () => {};
+  const firstHeld = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    const aborted: string[] = [];
+    ext.context.on('requestfailed', (request) => {
+      if (isTranslationRequest(request.url())) aborted.push(request.postData() ?? '');
+    });
+    let held = false;
+    await ext.context.route('**/v1/chat/completions', async (route) => {
+      if (!held) {
+        held = true;
+        await firstHeld;
+      }
+      await route.continue().catch(() => {});
+    });
+
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-many.html`);
+    await seekTo(page, 8.8);
+    await page.locator('.llmt-video-toggle').click();
+    const translation = page.locator('.llmt-video .llmt-video__translation');
+
+    // Opened at 8.8 s: the window starts at the late lines, still unanswered.
+    await expect.poll(() => sent.length).toBe(1);
+    expect(askedCueIds(sent[0])).toEqual([20, 21, 22, 23]);
+
+    // Back to the start: the late lines are still inside the 180 s window, but
+    // the early ones come first, so the batch in flight must not hold them up.
+    await seekTo(page, 0.1);
+    await expect.poll(() => aborted.length).toBe(1);
+    expect(askedCueIds(aborted[0])).toEqual([20, 21, 22, 23]);
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(2);
+    expect(askedCueIds(sent[1])).toEqual(Array.from({ length: 20 }, (_, i) => i));
+    await expect(translation).toHaveText('[[MT]] Early line 01.');
+  } finally {
+    releaseFirst();
+    await ext.context.close();
+  }
+});

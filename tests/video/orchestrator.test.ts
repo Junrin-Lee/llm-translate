@@ -141,6 +141,53 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
+  it('drops the batch in flight when a seek back puts cues before it, even if it overlaps the new window', async () => {
+    const signals: AbortSignal[] = [];
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = (cues, _context, signal) => {
+      calls.push(cues);
+      signals.push(signal);
+      return new Promise(() => {}); // never answers
+    };
+    const w = createWindowTranslator({
+      cues: track(30), // cue n at n*10 s
+      translate,
+      windowSeconds: 180,
+      batchSize: 5,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(200); // batch 20–24
+    expect(calls[0].map((c) => c.id)).toEqual([20, 21, 22, 23, 24]);
+    w.seek(50); // the window 50–230 still holds cues 20–23, but cue 5 comes first
+    expect(signals[0].aborted).toBe(true);
+    expect(calls[1].map((c) => c.id)).toEqual([5, 6, 7, 8, 9]);
+    w.dispose();
+  });
+
+  it('keeps the batch in flight when a seek lands on a cue it already asks for', async () => {
+    const signals: AbortSignal[] = [];
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = (cues, _context, signal) => {
+      calls.push(cues);
+      signals.push(signal);
+      return new Promise(() => {});
+    };
+    const w = createWindowTranslator({
+      cues: track(30),
+      translate,
+      windowSeconds: 180,
+      batchSize: 5,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0); // batch 0–4
+    w.seek(25); // cue 2 is the first still pending: it is in the batch
+    expect(signals[0].aborted).toBe(false);
+    expect(calls).toHaveLength(1);
+    w.dispose();
+  });
+
   it('marks a failed batch and does not retry it on timeupdate, but does after a seek', async () => {
     const { calls, translate } = stub((n) => n === 1);
     const errors: unknown[] = [];
