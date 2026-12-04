@@ -90,8 +90,14 @@ let liveShown: SubtitleCue[] = [];
 let detach: (() => void)[] = [];
 let watching = false;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
-/** The URL the last probe ran against, so a media reload on a new URL restarts cleanly. */
+/**
+ * The URL the candidate or the running adapter belongs to (set by the probe
+ * that found it, or by a start() that found its own), so a media reload on a
+ * new URL restarts cleanly.
+ */
 let probedHref = '';
+/** What a navigation does, once watch() has set it up; a no-op before that. */
+let navigated: () => void = () => {};
 /**
  * Bumped by every start() and stop(). A start() that finds the number changed
  * after an await was switched off (or replaced) meanwhile and must not touch
@@ -196,11 +202,18 @@ function listen<K extends keyof HTMLVideoElementEventMap>(
  */
 async function probe(): Promise<void> {
   if (adapter) return;
-  probedHref = location.href;
+  const href = location.href;
+  probedHref = href;
   const page = navigation;
   const found = findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
   if (page !== navigation) return;
+  // Sites switch episodes from their own scripts, and the media event that
+  // reports it can come after detect() has answered for the previous one.
+  if (location.href !== href) {
+    navigated();
+    return;
+  }
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
   candidate = available ? found : null;
   setState({ available, rect: candidate ? rectOf(candidate.video) : null });
@@ -253,6 +266,7 @@ export async function watch(): Promise<void> {
     setState({ available: false, rect: null });
     scheduleProbe();
   };
+  navigated = onNavigate;
   window.addEventListener(LOCATION_EVENT, onNavigate);
   // The history patch above only sees pushState calls made from this world.
   // Sites navigate from their own scripts and keep the same <video> element,
@@ -319,9 +333,22 @@ export async function start(): Promise<void> {
   settings ??= await getSettings();
   if (!live()) return;
 
-  const found = candidate ?? findAdapter(FACTORIES, document, location);
+  // The session belongs to this URL. A site that switches episodes from its
+  // own scripts may report it (media event) only after we have looked, so
+  // the URL is checked again after every wait up to the first request: a
+  // change drops this start and lets the probe look at the new page.
+  const href = location.href;
+  const moved = () => {
+    if (location.href === href) return false;
+    stop();
+    navigated();
+    return true;
+  };
+  // A candidate is bound to the URL its probe ran on (bilibili's to its episode).
+  const found =
+    candidate && probedHref === href ? candidate : findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
-  if (!live()) return;
+  if (!live() || moved()) return;
   if (!found || !info) {
     cleanup();
     setState({ status: 'unavailable' });
@@ -335,6 +362,7 @@ export async function start(): Promise<void> {
     return;
   }
   adapter = found;
+  probedHref = href;
 
   const video = adapter.video;
   adapter.suppressNative?.(true);
@@ -376,7 +404,7 @@ export async function start(): Promise<void> {
       // the cue-by-cue path rather than giving up.
       onError(error);
     }
-    if (!live()) return;
+    if (!live() || moved()) return;
   }
 
   if (whole.length > 0) {

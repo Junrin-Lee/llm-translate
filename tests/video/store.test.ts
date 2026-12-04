@@ -254,6 +254,82 @@ describe('video store start()', () => {
     // test's adapter; forgetting the site keeps them from starting on it.
     fx.onSettings?.(settingsWith('zh-CN'));
   });
+
+  // The site switches episodes from its own scripts: the URL changes, and the
+  // media event that would tell us comes only later (or not before we act).
+  describe('when the URL moves on with no navigation signal yet', () => {
+    const home = location.href;
+    const moveTo = (search: string) => history.replaceState(null, '', search);
+    afterEach(() => history.replaceState(null, '', home));
+
+    it('drops a passive probe whose detect() returns after the URL changed, on a remembered site', async () => {
+      fx.settings = settingsWith('zh-CN', [location.hostname]);
+      const store = await loadStore();
+      moveTo('?p=1');
+      let detected: (info: TrackInfo) => void = () => {};
+      const episodeA = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = {
+        ...episodeA.adapter,
+        detect: () =>
+          new Promise<TrackInfo>((r) => {
+            detected = r;
+          }),
+      };
+      const watching = store.watch();
+      await flush();
+      moveTo('?p=2'); // no LOCATION_EVENT, no media event yet
+      fx.adapter = null; // episode B: not probed yet
+      detected({ lang: 'en', complete: true });
+      await watching;
+      await flush();
+      episodeA.resolve([{ start: 0, end: 3, text: 'episode A' }]);
+      await flush();
+      expect(fx.rpc).toEqual([]);
+      expect(store.getState().status).toBe('idle');
+      expect(store.getState().available).toBe(false);
+      store.stop();
+      fx.onSettings?.(settingsWith('zh-CN'));
+    });
+
+    it('does not reuse the candidate a probe found on the previous URL when the toggle is clicked', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episodeA = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = episodeA.adapter;
+      await store.watch();
+      expect(store.getState().available).toBe(true);
+      moveTo('?p=2');
+      const episodeB = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = episodeB.adapter;
+      const starting = store.start();
+      await Promise.race([episodeA.loading, episodeB.loading]);
+      episodeA.resolve([{ start: 0, end: 3, text: 'episode A' }]);
+      episodeB.resolve([{ start: 0, end: 3, text: 'episode B' }]);
+      await starting;
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode B']]);
+      store.stop();
+    });
+
+    it('sends nothing when the URL changes while the track is loading', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episodeA = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = episodeA.adapter;
+      const starting = store.start();
+      await episodeA.loading;
+      moveTo('?p=2');
+      fx.adapter = null;
+      episodeA.resolve([{ start: 0, end: 3, text: 'episode A' }]);
+      await starting;
+      await flush();
+      expect(fx.rpc).toEqual([]);
+      expect(store.getState().status).toBe('idle');
+      store.stop();
+    });
+  });
 });
 
 describe('video store live path', () => {
