@@ -123,28 +123,21 @@ export function createTrackAdapter(
     observeCues(listener: CueListener): () => void {
       if (!textTrack) return () => {};
       ensureLoading();
-      // Only cues still active since the last change are skipped: one that went
-      // away and comes back (a seek back) is reported again.
-      let showing = new Set<string>();
+      // The whole active set is reported whenever it changes, so a cue that
+      // outlives one it overlapped (or comes back on a seek) is still drawn.
+      let showing = '';
       const onChange = () => {
         const active = textTrack.activeCues;
         if (!active) return;
-        if (active.length === 0) {
-          showing = new Set();
-          // Nothing showing any more (see CueListener).
-          const now = video.currentTime;
-          listener({ start: now, end: now, text: '' });
-          return;
-        }
-        const current = new Set<string>();
+        const shown: SubtitleCue[] = [];
         for (let i = 0; i < active.length; i += 1) {
           const cue = cueFromVtt(active[i]);
-          if (!cue) continue;
-          const key = `${cue.start}:${cue.text}`;
-          current.add(key);
-          if (!showing.has(key)) listener(cue);
+          if (cue) shown.push(cue);
         }
-        showing = current;
+        const key = shown.map((cue) => `${cue.start}:${cue.text}`).join('\n');
+        if (key === showing) return;
+        showing = key;
+        listener(shown);
       };
       textTrack.addEventListener('cuechange', onChange);
       return () => textTrack.removeEventListener('cuechange', onChange);

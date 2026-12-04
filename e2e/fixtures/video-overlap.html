@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video fixture: overlapping cues fed from script</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; }
+      video { width: 640px; height: 360px; background: #000; display: block; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">A player whose captions overlap</h1>
+    <!--
+      Like video-cues.html (no src, so the cue-by-cue path), but the two cues
+      overlap: at 4 s both show, at 1 s and 7 s only one does.
+    -->
+    <video id="player" src="/fixtures/blank.webm" controls muted playsinline preload="auto">
+      <track id="subs" kind="subtitles" srclang="en" label="English" default />
+    </video>
+    <script>
+      const element = document.getElementById('subs');
+      const feed = () => {
+        const track = element.track;
+        track.addCue(new VTTCue(0.5, 6, 'The first line stays up for a while.'));
+        track.addCue(new VTTCue(3, 8, 'The second line joins it.'));
+      };
+      // See video-cues.html: cues added before the src-less track fails are dropped.
+      if (element.readyState === HTMLTrackElement.ERROR) feed();
+      else element.addEventListener('error', feed, { once: true });
+    </script>
+  </body>
+</html>

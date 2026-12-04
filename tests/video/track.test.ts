@@ -134,17 +134,19 @@ describe('createTrackAdapter observeCues', () => {
     return { show };
   }
 
-  it('reports a cue again when a seek back makes it active a second time', () => {
+  it('reports every active cue whenever the set changes, including after a seek back', () => {
     const video = videoWith('<track kind="subtitles" srclang="en" src="en.vtt">');
     const { show } = fakeTrack(video);
     const adapter = createTrackAdapter(video, { fetch: okFetch(), loadTimeoutMs: 0 });
-    const seen: string[] = [];
-    const off = adapter?.observeCues((cue) => seen.push(cue.text));
+    const seen: string[][] = [];
+    const off = adapter?.observeCues((shown) => seen.push(shown.map((c) => c.text)));
     show([0, 1, 'Hello']);
-    show([0, 1, 'Hello'], [0.5, 2, 'World']); // overlap: only the new one is reported
+    show([0, 1, 'Hello'], [0.5, 2, 'World']); // overlap: both show
+    show([0, 1, 'Hello'], [0.5, 2, 'World']); // same set again: nothing new to say
+    show([0, 1, 'Hello']); // dragged back to where only the first shows
     show();
     show([0, 1, 'Hello']); // the user dragged back
-    expect(seen).toEqual(['Hello', 'World', '', 'Hello']);
+    expect(seen).toEqual([['Hello'], ['Hello', 'World'], ['Hello'], [], ['Hello']]);
     off?.();
   });
 });

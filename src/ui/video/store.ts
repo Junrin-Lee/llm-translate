@@ -362,11 +362,14 @@ export async function start(): Promise<void> {
       onError,
     });
     liveTranslator = liveOne;
-    const stopObserving = adapter.observeCues((cue) => {
-      // The player shows one caption at a time; an empty cue means it cleared.
-      liveShown = cue.text ? [cue] : [];
-      // A cue shown again (seek back) already has its translation here.
-      if (cue.text && !translations.has(keyOf(cue))) liveOne.push(cue);
+    const stopObserving = adapter.observeCues((shown) => {
+      const before = new Set(liveShown.map(keyOf));
+      liveShown = shown;
+      for (const cue of shown) {
+        // A cue that was already showing is already on its way; one shown
+        // again (seek back) already has its translation here.
+        if (!before.has(keyOf(cue)) && !translations.has(keyOf(cue))) liveOne.push(cue);
+      }
       refresh();
     });
     detach.push(stopObserving);

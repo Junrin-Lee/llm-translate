@@ -176,7 +176,7 @@ export function createBilibiliAdapter(
           lastEmitted = text;
           const start = video.currentTime;
           // Empty text: the player cleared its caption area (see CueListener).
-          listener({ start, end: text ? start + LIVE_CUE_SECONDS : start, text });
+          listener(text ? [{ start, end: start + LIVE_CUE_SECONDS, text }] : []);
         }, CAPTION_SETTLE_MS);
       });
       const root = subtitleWrap() ?? document.body;

@@ -197,7 +197,7 @@ describe('createBilibiliAdapter', () => {
     });
     if (!adapter) throw new Error('no adapter');
     const cues: string[] = [];
-    const off = adapter.observeCues((cue) => cues.push(cue.text));
+    const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
     const wrap = document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
     wrap.innerHTML =
       '<div class="bili-subtitle-x-subtitle-panel-major-group"><span>你好</span></div>' +

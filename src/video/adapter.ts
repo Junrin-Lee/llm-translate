@@ -28,10 +28,11 @@ export interface TrackInfo {
 }
 
 /**
- * Degraded-path callback. A cue with empty `text` means the player just
- * cleared its caption area, so the overlay should show nothing until the next.
+ * Degraded-path callback, given every cue the player shows each time that set
+ * changes (cues can overlap). An empty list means it cleared its caption area,
+ * so the overlay should show nothing until the next.
  */
-export type CueListener = (cue: SubtitleCue) => void;
+export type CueListener = (shown: SubtitleCue[]) => void;
 
 export interface SiteAdapter {
   readonly id: 'track' | 'youtube' | 'bilibili';
@@ -42,7 +43,7 @@ export interface SiteAdapter {
   /** Every cue in playback order. Rejects when `detect()` said `complete: false`. */
   loadTrack(): Promise<SubtitleCue[]>;
   /**
-   * Degraded path: call `listener` each time the player starts showing a cue.
+   * Degraded path: call `listener` with the cues showing each time they change.
    * Returns a disposer. Used when the whole track cannot be obtained.
    */
   observeCues(listener: CueListener): () => void;

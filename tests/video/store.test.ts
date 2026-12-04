@@ -60,6 +60,7 @@ function fakeAdapter(info: TrackInfo) {
     loadStarted = r;
   });
   let listener: CueListener | null = null;
+  const emit = (...shown: SubtitleCue[]) => listener?.(shown);
   const adapter: SiteAdapter = {
     id: 'track',
     video,
@@ -81,7 +82,8 @@ function fakeAdapter(info: TrackInfo) {
     loading,
     resolve: (cues: SubtitleCue[]) => settle?.resolve(cues),
     reject: (e: Error) => settle?.reject(e),
-    emit: (cue: SubtitleCue) => listener?.(cue),
+    /** The player now shows these cues (none: it cleared). */
+    emit,
   };
 }
 
@@ -196,11 +198,40 @@ describe('video store live path', () => {
     await store.start();
     fake.emit(CUE);
     await flush();
-    fake.emit({ start: 3, end: 3, text: '' });
+    fake.emit();
     fake.emit(CUE);
     await flush();
     expect(fx.rpc).toHaveLength(1);
     expect(store.getState().shown).toEqual([{ cue: CUE, translation: '[zh-CN] old video cue' }]);
+    store.stop();
+  });
+
+  it('shows every cue still active after a seek back from overlapping cues', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: false });
+    fx.adapter = fake.adapter;
+    await store.start();
+    const a: SubtitleCue = { start: 0, end: 15, text: 'A' };
+    const b: SubtitleCue = { start: 10, end: 20, text: 'B' };
+    const at = (time: number) => {
+      fake.adapter.video.currentTime = time;
+    };
+    at(5);
+    fake.emit(a);
+    await flush();
+    at(12);
+    fake.emit(a, b);
+    await flush();
+    expect(store.getState().shown).toEqual([
+      { cue: a, translation: '[zh-CN] A' },
+      { cue: b, translation: '[zh-CN] B' },
+    ]);
+    at(5);
+    fake.emit(a);
+    await flush();
+    expect(store.getState().shown).toEqual([{ cue: a, translation: '[zh-CN] A' }]);
+    expect(fx.rpc.map((r) => r.texts)).toEqual([['A'], ['B']]);
     store.stop();
   });
 });

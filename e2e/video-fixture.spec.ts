@@ -438,3 +438,34 @@ test('a seek back ahead of the batch in flight drops it and translates the new p
     await ext.context.close();
   }
 });
+
+test('overlapping <track> cues: seeking back to where only the first shows keeps it drawn with its translation', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-overlap.html`);
+    await page.locator('.llmt-video-toggle').click();
+    const original = page.locator('.llmt-video .llmt-video__original');
+    const translation = page.locator('.llmt-video .llmt-video__translation');
+
+    await seekTo(page, 1);
+    await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
+    // Both show at 4 s, each with its translation.
+    await seekTo(page, 4);
+    await expect(original).toHaveText([
+      'The first line stays up for a while.',
+      'The second line joins it.',
+    ]);
+    await expect(translation).toHaveText([
+      '[[MT]] The first line stays up for a while.',
+      '[[MT]] The second line joins it.',
+    ]);
+    // Back to 1 s: the second goes away, the first is still showing and stays drawn.
+    await seekTo(page, 1);
+    await expect(original).toHaveText('The first line stays up for a while.');
+    await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
+  } finally {
+    await ext.context.close();
+  }
+});

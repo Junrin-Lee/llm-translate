@@ -389,7 +389,7 @@ describe('createYoutubeAdapter', () => {
     const adapter = createYoutubeAdapter(video, bridgeWith(null));
     if (!adapter) throw new Error('no adapter');
     const cues: string[] = [];
-    const off = adapter.observeCues((cue) => cues.push(cue.text));
+    const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
     const container = document.querySelector('.ytp-caption-window-container') as HTMLElement;
     container.innerHTML = '<span class="ytp-caption-segment">hello</span>';
     await new Promise((r) => setTimeout(r, 50));
