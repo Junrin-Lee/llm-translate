@@ -487,6 +487,35 @@ test('overlapping <track> cues: seeking back to where only the first shows keeps
   }
 });
 
+test('overlapping <track> cues: first jump straight into the overlap, then back to where only the first shows', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-overlap.html`);
+    await page.locator('.llmt-video-toggle').click();
+    const original = page.locator('.llmt-video .llmt-video__original');
+    const translation = page.locator('.llmt-video .llmt-video__translation');
+
+    // First jump lands inside the overlap: both cues show, each translated.
+    await seekTo(page, 4);
+    await expect(original).toHaveText([
+      'The first line stays up for a while.',
+      'The second line joins it.',
+    ]);
+    await expect(translation).toHaveText([
+      '[[MT]] The first line stays up for a while.',
+      '[[MT]] The second line joins it.',
+    ]);
+    // Drag back to where only the first shows: it stays drawn with its translation.
+    await seekTo(page, 1);
+    await expect(original).toHaveText('The first line stays up for a while.');
+    await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
+  } finally {
+    await ext.context.close();
+  }
+});
+
 test('a cue waiting behind the request in flight is not asked for once the player clears it', async () => {
   const ext = await launchWithExtension();
   // The first cue's request gets no answer until released.
