@@ -13,6 +13,7 @@ import { parseSse } from './sse';
 import {
   type ChatRequest,
   type ChatResult,
+  EmptyReplyError,
   LlmError,
   type ResolvedProfile,
   type TestResult,
@@ -149,7 +150,7 @@ export function createAnthropicClient(
       usage?: { input_tokens?: number; output_tokens?: number };
     };
     if (!Array.isArray(json?.content)) {
-      throw new LlmError('bad_response', 'Response contained no content');
+      throw new EmptyReplyError('Response contained no content');
     }
     const text = json.content
       .filter((block) => block?.type === 'text' && typeof block.text === 'string')

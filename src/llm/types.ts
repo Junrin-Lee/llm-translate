@@ -101,6 +101,17 @@ export class LlmError extends Error {
   }
 }
 
+/**
+ * A 200 reply that carried no message content at all (a reasoning model that
+ * spent its budget, a gateway that dropped the body). Still `bad_response`;
+ * callers that already hold part of the answer may treat it as "nothing new".
+ */
+export class EmptyReplyError extends LlmError {
+  constructor(message: string) {
+    super('bad_response', message);
+  }
+}
+
 export interface TestResult {
   ok: boolean;
   latencyMs?: number;

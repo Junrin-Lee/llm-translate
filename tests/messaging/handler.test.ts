@@ -6,6 +6,8 @@ import {
   type ResolvedProfile,
   type TranslationClient,
 } from '@/llm/types';
+import { createAnthropicClient } from '@/llm/anthropic';
+import { createOpenAiClient } from '@/llm/openai';
 import { handleRequest } from '@/messaging/handler';
 import type { BgEvent, BgRequest } from '@/messaging/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '@/storage/schema';
@@ -685,6 +687,69 @@ describe('handleRequest translate-video', () => {
       { ...deps, createClient: () => broken },
     );
     expect(events).toEqual([{ type: 'video-result', cues: [{ id: 0, text: '你好' }] }]);
+  });
+
+  it.each([
+    ['openai', { choices: [{ message: { role: 'assistant', content: null } }] }],
+    ['anthropic', { type: 'message', content: null }],
+  ] as const)('keeps cache hits when the %s reply has no content at all', async (protocol, body) => {
+    const cache = fakeCache();
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => ({ ...profile, protocol }),
+      pageCache: cache,
+    };
+    const prime = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), collector().emit, {
+      ...deps,
+      createClient: () => prime,
+    });
+    // A reasoning model that spent its budget: 200, but no message content.
+    const fetchImpl = vi.fn(async () => Response.json(body));
+    const real = (protocol === 'openai' ? createOpenAiClient : createAnthropicClient)(
+      { ...profile, protocol },
+      { fetchImpl },
+    );
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      { ...deps, createClient: () => real },
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([{ type: 'video-result', cues: [{ id: 0, text: '你好' }] }]);
+  });
+
+  it('still fails the batch on any other provider error, cache hits or not', async () => {
+    const cache = fakeCache();
+    const deps = {
+      getSettings: async () => settingsWith(),
+      resolveProfile: async () => profile,
+      pageCache: cache,
+    };
+    const prime = fakeClient({ complete: async () => ({ text: '@@0@@\n你好' }) });
+    await handleRequest(req([{ id: 0, text: 'Hello' }]), collector().emit, {
+      ...deps,
+      createClient: () => prime,
+    });
+    const down = fakeClient({
+      complete: async () => {
+        throw new LlmError('server', 'upstream down', { status: 502 });
+      },
+    });
+    const { emit, events } = collector();
+    await handleRequest(
+      req([
+        { id: 0, text: 'Hello' },
+        { id: 1, text: 'World' },
+      ]),
+      emit,
+      { ...deps, createClient: () => down },
+    );
+    expect(events).toEqual([expect.objectContaining({ type: 'error', code: 'server' })]);
   });
 
   it('reports a missing profile as not_found', async () => {

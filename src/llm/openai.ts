@@ -14,6 +14,7 @@ import { parseSse } from './sse';
 import {
   type ChatRequest,
   type ChatResult,
+  EmptyReplyError,
   LlmError,
   type ResolvedProfile,
   type TestResult,
@@ -162,7 +163,7 @@ export function createOpenAiClient(
     };
     const content = json?.choices?.[0]?.message?.content;
     if (typeof content !== 'string') {
-      throw new LlmError('bad_response', 'Response contained no message content');
+      throw new EmptyReplyError('Response contained no message content');
     }
     const usage = json.usage
       ? {

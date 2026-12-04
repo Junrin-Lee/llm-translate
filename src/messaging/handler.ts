@@ -1,4 +1,5 @@
 import {
+  EmptyReplyError,
   LlmError,
   type ResolvedProfile,
   type TestResult,
@@ -183,11 +184,19 @@ export async function handleRequest(
           const text = context ? `${context}\n\n${encodeBatch(misses)}` : encodeBatch(misses);
           const rendered = renderPrompt('videoBatch', { ...req.vars, text }, settings.prompts);
           const client = deps.createClient(profile);
-          const result = await client.complete(
-            { system: rendered.system, user: rendered.user, model: profile.model },
-            signal,
-          );
-          const decoded = decodeBatch(result.text);
+          let reply = '';
+          try {
+            const result = await client.complete(
+              { system: rendered.system, user: rendered.user, model: profile.model },
+              signal,
+            );
+            reply = result.text;
+          } catch (error) {
+            // A reply with no content adds nothing, but the cues served from the
+            // cache are still good; any other failure fails the batch.
+            if (!(error instanceof EmptyReplyError) || results.length === 0) throw error;
+          }
+          const decoded = decodeBatch(reply);
           for (const cue of misses) {
             const translated = decoded.get(cue.id);
             if (!translated) continue;
