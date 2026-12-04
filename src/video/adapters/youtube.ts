@@ -86,6 +86,8 @@ export function createYoutubeAdapter(
   let chosen: YtCaptionTrack | null = null;
   let ccWasOn: boolean | null = null;
   let hiddenNative = false;
+  /** A signed URL the endpoint already refused; the hook keeps reporting it until the player asks again. */
+  let refused: string | null = null;
 
   /** Switch CC on if it is off, remembering the user's state for stop(). */
   function ensureCcOn(): void {
@@ -124,9 +126,18 @@ export function createYoutubeAdapter(
     });
   }
 
+  /** The cached URL is only worth reusing for this video, before `expire`, and if not refused. */
+  function reusable(url: string | null, videoId: string | null): url is string {
+    if (!url || url === refused) return false;
+    const params = new URL(url).searchParams;
+    if (params.get('v') !== videoId) return false;
+    const expire = Number(params.get('expire'));
+    return !(expire > 0 && expire * 1000 <= Date.now());
+  }
+
   async function waitForSignedUrl(state: YtPlayerState): Promise<string> {
     const current = state.timedtext;
-    if (current && new URL(current).searchParams.get('v') === state.videoId) return current;
+    if (reusable(current, state.videoId)) return current;
     await waitForPlayerReady();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -178,9 +189,16 @@ export function createYoutubeAdapter(
       if (!chosen) throw new Error('no caption track');
       const signed = await waitForSignedUrl(state);
       const res = await doFetch(trackUrl(signed, chosen));
-      if (!res.ok) throw new Error(`captions fetch failed: ${res.status}`);
+      if (!res.ok) {
+        refused = signed;
+        throw new Error(`captions fetch failed: ${res.status}`);
+      }
       const body = await res.text();
-      if (!body) throw new Error('captions came back empty (token rejected)');
+      if (!body) {
+        // The token behind this URL is spent; the next attempt captures a new one.
+        refused = signed;
+        throw new Error('captions came back empty (token rejected)');
+      }
       const cues = parseJson3(body);
       if (cues.length === 0) throw new Error('captions had no cues');
       return cues;

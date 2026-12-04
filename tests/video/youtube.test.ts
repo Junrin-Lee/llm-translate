@@ -14,6 +14,10 @@ import {
 const SIGNED =
   'https://www.youtube.com/api/timedtext?v=abc&ei=E&expire=1&signature=S&key=K&lang=en&tlang=de&potc=1&pot=P&fmt=vtt&c=WEB&cver=2';
 
+/** A signed URL for video `abc` that expires at `seconds` (Unix time). */
+const signedUntil = (seconds: number) =>
+  SIGNED.replace('expire=1', `expire=${Math.floor(seconds)}`);
+
 describe('parseJson3', () => {
   it('reads uploaded-track events and keeps newlines as spaces', () => {
     const src = JSON.stringify({
@@ -252,13 +256,58 @@ describe('createYoutubeAdapter', () => {
     const state: YtPlayerState = {
       videoId: 'abc',
       tracks: [{ lang: 'en' }],
-      timedtext: SIGNED.replace('v=abc', 'v=abc'),
+      timedtext: signedUntil(Date.now() / 1000 + 3600),
     };
     const fetch = vi.fn(async (_input: string | URL | Request) => {
       return { ok: true, status: 200, text: async () => '' } as Response;
     });
     const adapter = createYoutubeAdapter(video, { ...bridgeWith(state), fetch });
     await expect(adapter?.loadTrack()).rejects.toThrow('empty');
+  });
+
+  const okJson3 = () =>
+    ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: 'hi' }] }] }),
+    }) as Response;
+
+  it('captures a fresh URL on the retry after the cached one was refused', async () => {
+    const video = player();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    const refused = signedUntil(Date.now() / 1000 + 3600);
+    const fresh = `${signedUntil(Date.now() / 1000 + 3600)}&fresh=1`;
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: refused };
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes('fresh=1')
+        ? okJson3()
+        : ({ ok: true, status: 200, text: async () => '' } as Response),
+    );
+    const adapter = createYoutubeAdapter(video, {
+      ...bridgeWith(state, [fresh]),
+      fetch,
+      captureTimeoutMs: 200,
+    });
+    await expect(adapter?.loadTrack()).rejects.toThrow('empty');
+    expect(await adapter?.loadTrack()).toEqual([{ start: 0, end: 1, text: 'hi' }]);
+    expect(String(fetch.mock.calls[1]?.[0])).toContain('fresh=1');
+  });
+
+  it('does not reuse a cached URL whose expire time has passed', async () => {
+    const video = player();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    const expired = signedUntil(Date.now() / 1000 - 60);
+    const fresh = `${signedUntil(Date.now() / 1000 + 3600)}&fresh=1`;
+    const state: YtPlayerState = { videoId: 'abc', tracks: [{ lang: 'en' }], timedtext: expired };
+    const fetch = vi.fn(async (_input: string | URL | Request) => okJson3());
+    const adapter = createYoutubeAdapter(video, {
+      ...bridgeWith(state, [fresh]),
+      fetch,
+      captureTimeoutMs: 200,
+    });
+    await adapter?.loadTrack();
+    expect(String(fetch.mock.calls[0]?.[0])).toContain('fresh=1');
   });
 
   it('falls back to the CC button when the hook does not answer', async () => {
