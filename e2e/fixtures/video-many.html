@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video fixture: more cues than one batch</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; }
+      video { width: 640px; height: 360px; background: #000; display: block; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">A talk whose track needs more than one batch</h1>
+    <!--
+      Same 12 s clip as video.html. subs-many.vtt holds 24 cues: twenty short
+      "Early" lines inside the first 8 s (exactly one batch of 20) and four "Late"
+      lines from 8.5 s on, so a seek past 8 s leaves the first batch's window.
+    -->
+    <video id="player" src="/fixtures/blank.webm" controls muted playsinline preload="auto">
+      <track id="subs" kind="subtitles" srclang="en" label="English" src="/fixtures/subs-many.vtt" default />
+    </video>
+  </body>
+</html>

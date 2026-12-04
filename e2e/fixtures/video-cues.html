@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video fixture: cues fed from script</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; }
+      video { width: 640px; height: 360px; background: #000; display: block; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">A player that feeds its captions from script</h1>
+    <!--
+      The <track> has no src: like players that add cues as they go, there is no
+      file to read ahead, so the extension follows the cues as they show (the
+      cue-by-cue path) instead of translating the whole track up front.
+    -->
+    <video id="player" src="/fixtures/blank.webm" controls muted playsinline preload="auto">
+      <track id="subs" kind="subtitles" srclang="en" label="English" default />
+    </video>
+    <script>
+      const element = document.getElementById('subs');
+      const feed = () => {
+        const track = element.track;
+        track.addCue(new VTTCue(0.5, 3, 'All right, so here we are in front of the elephants.'));
+        track.addCue(
+          new VTTCue(3.5, 6.5, 'The cool thing about these guys is that they have really long trunks.'),
+        );
+        track.addCue(new VTTCue(7, 10, "And that's pretty much all there is to say."));
+      };
+      // Without a src the track fails to load (readyState ERROR) and Chromium
+      // drops any cue added before that; cues added afterwards stay and fire
+      // cuechange as usual.
+      if (element.readyState === HTMLTrackElement.ERROR) feed();
+      else element.addEventListener('error', feed, { once: true });
+    </script>
+  </body>
+</html>

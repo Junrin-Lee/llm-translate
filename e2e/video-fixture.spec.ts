@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { BASE_URL, launchWithExtension, seedSettings } from './support';
+import { expect, type Page, test } from '@playwright/test';
+import { BASE_URL, type LoadedExtension, launchWithExtension, seedSettings } from './support';
 
 /** Ask the background to toggle Video Subtitle Translation on the fixture tab. */
 async function toggleVideo(ext: Awaited<ReturnType<typeof launchWithExtension>>, url: string) {
@@ -10,6 +10,41 @@ async function toggleVideo(ext: Awaited<ReturnType<typeof launchWithExtension>>,
     await chrome.tabs.sendMessage(tab.id, { type: 'translate-video' });
   }, url);
 }
+
+const isTranslationRequest = (url: string) => url.endsWith('/v1/chat/completions');
+
+/**
+ * Bodies of the translation requests the background sends to the mock provider
+ * (Playwright reports the service worker's fetches on the context), in order.
+ */
+function recordTranslationRequests(ext: LoadedExtension): string[] {
+  const sent: string[] = [];
+  ext.context.on('request', (request) => {
+    if (isTranslationRequest(request.url())) sent.push(request.postData() ?? '');
+  });
+  return sent;
+}
+
+/** Cue ids (`@@n@@` markers) a video batch request asks for. */
+function askedCueIds(body: string): number[] {
+  return [...body.matchAll(/@@(\d+)@@/g)].map((m) => Number(m[1]));
+}
+
+/** Jump the player to `time` and wait until the browser has settled there. */
+async function seekTo(page: Page, time: number): Promise<void> {
+  await page.evaluate(
+    (t) =>
+      new Promise<void>((resolve) => {
+        const video = document.getElementById('player') as HTMLVideoElement;
+        video.addEventListener('seeked', () => resolve(), { once: true });
+        video.currentTime = t;
+      }),
+    time,
+  );
+}
+
+const nativeTrackMode = (page: Page) =>
+  page.evaluate(() => (document.getElementById('subs') as HTMLTrackElement).track.mode);
 
 test('the video fixture serves a playable clip whose <track> loads its cues', async () => {
   const ext = await launchWithExtension();
@@ -185,6 +220,173 @@ test('a media reload on a new URL (SPA navigation) restarts detection and keeps 
     // Remembered for the site, so it comes back on its own for the new media.
     await expect(page.locator('.llmt-video-toggle')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.llmt-video__translation').first()).toContainText('[[MT]]');
+  } finally {
+    await ext.context.close();
+  }
+});
+
+test('switching the toggle off stops drawing and translating: playing on asks for nothing', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video.html`);
+    const toggle = page.locator('.llmt-video-toggle');
+    const overlay = page.locator('.llmt-video');
+
+    await toggle.click();
+    await seekTo(page, 1);
+    await expect(overlay.locator('.llmt-video__translation')).toContainText('[[MT]]');
+    const askedWhileOn = sent.length;
+    expect(askedWhileOn).toBeGreaterThan(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(overlay).toHaveCount(0);
+    expect(await nativeTrackMode(page)).toBe('showing');
+
+    // Later cues come and go with the session gone: nothing drawn, nothing asked.
+    await seekTo(page, 4);
+    await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
+    await page.waitForTimeout(1500);
+    await expect(overlay).toHaveCount(0);
+    expect(sent).toHaveLength(askedWhileOn);
+  } finally {
+    await ext.context.close();
+  }
+});
+
+test('switching off while the track is still loading drops that start: nothing is asked or drawn', async () => {
+  const ext = await launchWithExtension();
+  // Hold the subtitle file so the start is still waiting on the track when the
+  // user switches off; it arrives only afterwards.
+  let releaseTrack = () => {};
+  const trackHeld = new Promise<void>((resolve) => {
+    releaseTrack = resolve;
+  });
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    await ext.context.route('**/fixtures/subs.vtt', async (route) => {
+      await trackHeld;
+      await route.continue().catch(() => {});
+    });
+    const page = await ext.context.newPage();
+    // The held track would also hold the load event.
+    await page.goto(`${BASE_URL}/fixtures/video.html`, { waitUntil: 'domcontentloaded' });
+    const toggle = page.locator('.llmt-video-toggle');
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true'); // detecting
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    releaseTrack();
+    await page.waitForFunction(
+      () => ((document.getElementById('subs') as HTMLTrackElement).track.cues?.length ?? 0) === 3,
+    );
+    // Give a start that ignored the switch-off time to reach the provider, and
+    // play through the first cue.
+    await seekTo(page, 1);
+    await page.evaluate(() => (document.getElementById('player') as HTMLVideoElement).play());
+    await page.waitForTimeout(2000);
+
+    expect(sent).toHaveLength(0);
+    await expect(page.locator('.llmt-video')).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await nativeTrackMode(page)).toBe('showing');
+  } finally {
+    releaseTrack();
+    await ext.context.close();
+  }
+});
+
+test('a seek drops the batch left behind and translates the new position first', async () => {
+  const ext = await launchWithExtension();
+  // The first batch (the twenty early lines) gets no answer until released;
+  // every later request goes straight through.
+  let releaseFirst = () => {};
+  const firstHeld = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    const aborted: string[] = [];
+    ext.context.on('requestfailed', (request) => {
+      if (isTranslationRequest(request.url())) aborted.push(request.postData() ?? '');
+    });
+    let held = false;
+    await ext.context.route('**/v1/chat/completions', async (route) => {
+      if (!held) {
+        held = true;
+        await firstHeld;
+      }
+      // The request may have been aborted while it was held.
+      await route.continue().catch(() => {});
+    });
+
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-many.html`);
+    await page.locator('.llmt-video-toggle').click();
+    const overlay = page.locator('.llmt-video');
+    const original = overlay.locator('.llmt-video__original');
+    const translation = overlay.locator('.llmt-video__translation');
+
+    // The window opens at 0 s with one batch for cues 0–19, still unanswered.
+    await expect.poll(() => sent.length).toBe(1);
+    expect(askedCueIds(sent[0])).toEqual(Array.from({ length: 20 }, (_, i) => i));
+    await expect(original).toContainText('Early line 01');
+    await expect(translation).toHaveCount(0);
+
+    // Past 8 s no cue of that batch is left in the window.
+    await seekTo(page, 8.8);
+    await expect.poll(() => aborted.length).toBe(1);
+    expect(askedCueIds(aborted[0])).toEqual(askedCueIds(sent[0]));
+    await expect.poll(() => sent.length).toBe(2);
+    expect(askedCueIds(sent[1])).toEqual([20, 21, 22, 23]);
+    await expect(original).toHaveText('Late line 21.');
+    await expect(translation).toHaveText('[[MT]] Late line 21.');
+    await expect(overlay).not.toContainText('Early line');
+
+    // The dropped cues stayed pending: coming back to them asks again.
+    await seekTo(page, 0.1);
+    await expect(translation).toHaveText('[[MT]] Early line 01.');
+    expect(askedCueIds(sent[2])).toEqual(askedCueIds(sent[0]));
+  } finally {
+    releaseFirst();
+    await ext.context.close();
+  }
+});
+
+test('a <track> cue shown again after seeking back is drawn again with its translation, without a new request', async () => {
+  const ext = await launchWithExtension();
+  try {
+    await seedSettings(ext);
+    const sent = recordTranslationRequests(ext);
+    const page = await ext.context.newPage();
+    await page.goto(`${BASE_URL}/fixtures/video-cues.html`);
+    await page.locator('.llmt-video-toggle').click();
+    const overlay = page.locator('.llmt-video');
+    const original = overlay.locator('.llmt-video__original');
+    const translation = overlay.locator('.llmt-video__translation');
+
+    // No file to read ahead: each cue is translated as it shows.
+    await seekTo(page, 1);
+    await expect(original).toHaveText('All right, so here we are in front of the elephants.');
+    await expect(translation).toContainText('[[MT]] All right');
+    await seekTo(page, 4);
+    await expect(original).toContainText('really long trunks');
+    await expect(translation).toContainText('[[MT]] The cool thing');
+    expect(sent).toHaveLength(2);
+
+    // Back to the first cue: reported again, drawn with the translation it already has.
+    await seekTo(page, 1);
+    await expect(original).toHaveText('All right, so here we are in front of the elephants.');
+    await expect(translation).toContainText('[[MT]] All right');
+    await page.waitForTimeout(500);
+    expect(sent).toHaveLength(2);
   } finally {
     await ext.context.close();
   }

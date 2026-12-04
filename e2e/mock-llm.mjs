@@ -138,12 +138,42 @@ const FIXTURE_TYPES = {
   '.webm': 'video/webm',
 };
 
-function serveFixture(res, pathname) {
+/**
+ * The byte span a single `Range: bytes=…` header asks for, clamped to the file;
+ * null for no (or a multi-part) range, 'invalid' for one past the end.
+ */
+function byteRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!match || (match[1] === '' && match[2] === '')) return null;
+  const start = match[1] === '' ? Math.max(0, size - Number(match[2])) : Number(match[1]);
+  const end = match[1] === '' || match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  return start > end ? 'invalid' : { start, end };
+}
+
+function serveFixture(req, res, pathname) {
   const name = normalize(pathname.replace(/^\/fixtures\//, '')).replace(/^(\.\.(\/|\\|$))+/, '');
   try {
     const body = readFileSync(join(DIR, 'fixtures', name));
     const type = FIXTURE_TYPES[extname(name)] ?? 'application/octet-stream';
-    res.writeHead(200, { 'content-type': type, ...CORS });
+    // Byte ranges make the clip seekable: without them Chromium reports
+    // seekable = [0, 0] and ignores every currentTime change.
+    const range = byteRange(req.headers.range, body.length);
+    if (range === 'invalid') {
+      res.writeHead(416, { 'content-range': `bytes */${body.length}`, ...CORS });
+      res.end();
+      return;
+    }
+    if (range) {
+      res.writeHead(206, {
+        'content-type': type,
+        'accept-ranges': 'bytes',
+        'content-range': `bytes ${range.start}-${range.end}/${body.length}`,
+        ...CORS,
+      });
+      res.end(body.subarray(range.start, range.end + 1));
+      return;
+    }
+    res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', ...CORS });
     res.end(body);
   } catch {
     res.writeHead(404, CORS);
@@ -171,7 +201,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (method === 'GET' && pathname.startsWith('/fixtures/')) {
-    serveFixture(res, pathname);
+    serveFixture(req, res, pathname);
     return;
   }
   if (method === 'GET' && (pathname === '/v1/models' || pathname === '/models')) {
