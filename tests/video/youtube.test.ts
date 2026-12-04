@@ -456,6 +456,22 @@ describe('createYoutubeAdapter', () => {
     await expect(adapter?.loadTrack()).rejects.toThrow('hook unavailable');
   });
 
+  it('reports the caption already on screen when observing starts, with no DOM change', async () => {
+    const video = player();
+    const container = document.querySelector('.ytp-caption-window-container') as HTMLElement;
+    const segment = document.createElement('span');
+    segment.className = 'ytp-caption-segment';
+    segment.textContent = 'paused caption';
+    container.appendChild(segment);
+    const adapter = createYoutubeAdapter(video, bridgeWith(null));
+    if (!adapter) throw new Error('no adapter');
+    // Paused: the player will not touch its caption layer until playback resumes.
+    const cues: string[] = [];
+    const off = adapter.observeCues((shown) => cues.push(shown.map((c) => c.text).join(' ')));
+    await vi.waitFor(() => expect(cues).toEqual(['paused caption']), { timeout: 2000 });
+    off();
+  });
+
   it('emits a cue once the caption DOM settles, and hides/restores the native captions', async () => {
     const video = player();
     const adapter = createYoutubeAdapter(video, bridgeWith(null));

@@ -2,6 +2,7 @@ import type { AdapterFactory, CueListener, SiteAdapter, SubtitleCue, TrackInfo }
 import { createHookBridge, type HookBridge } from '../youtube/bridge';
 import { parseJson3 } from '../youtube/json3';
 import type { YtCaptionTrack, YtPlayerState } from '../youtube/protocol';
+import { observeCaptionText } from './caption-dom';
 
 /** How long to wait for the player to request its captions after CC is switched on. */
 const CAPTURE_TIMEOUT_MS = 8000;
@@ -9,10 +10,6 @@ const CAPTURE_TIMEOUT_MS = 8000;
 const CAPTURE_RETRY_MS = 2500;
 /** Right after a page load the player ignores clicks for a moment; wait for media first. */
 const PLAYER_READY_TIMEOUT_MS = 4000;
-/** Caption DOM text must hold still this long before it counts as a cue (degraded path). */
-const CAPTION_SETTLE_MS = 400;
-/** Degraded-path cues have no end time; show each for this long at most. */
-const LIVE_CUE_SECONDS = 6;
 /** Statuses that say the signed URL itself was turned down, not that the server failed. */
 const SIGNATURE_REJECTED = new Set([401, 403]);
 /**
@@ -236,26 +233,14 @@ export function createYoutubeAdapter(
     },
     observeCues(listener: CueListener): () => void {
       ensureCcOn();
-      let lastEmitted = '';
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const observer = new MutationObserver(() => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = null;
-          const text = captionText();
-          if (text === lastEmitted) return;
-          lastEmitted = text;
-          const start = video.currentTime;
-          // Empty text: the player cleared its caption area (see CueListener).
-          listener(text ? [{ start, end: start + LIVE_CUE_SECONDS, text }] : []);
-        }, CAPTION_SETTLE_MS);
+      // Reads the caption already up as well: switched on while paused, the
+      // player changes nothing in its DOM until playback resumes.
+      return observeCaptionText({
+        root: document.querySelector(YT_PLAYER_SELECTORS.player) ?? document.body,
+        readText: captionText,
+        video,
+        listener,
       });
-      const root = document.querySelector(YT_PLAYER_SELECTORS.player) ?? document.body;
-      observer.observe(root, { childList: true, subtree: true, characterData: true });
-      return () => {
-        observer.disconnect();
-        if (timer) clearTimeout(timer);
-      };
     },
     suppressNative(on: boolean): void {
       const container = captionContainer();
