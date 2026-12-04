@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BILI_CAPTION_SELECTORS,
   createBilibiliAdapter,
   parseSubtitleFile,
   parseVideoLocation,
@@ -90,35 +91,39 @@ describe('parseSubtitleFile', () => {
   });
 });
 
+/** The class a single-class selector such as '.a-b' matches. */
+const classOf = (selector: string) => selector.replace(/^\./, '');
+
 describe('createBilibiliAdapter', () => {
-  /** The bpx player's skeleton: the video and its (empty) caption layer. */
+  // A mock of the player's caption markup, built from the adapter's own
+  // selectors so no site class name is pinned here; the real player's DOM is
+  // checked by the manual smoke (ADR-0008).
   function player(): HTMLVideoElement {
     const container = document.createElement('div');
-    container.className = 'bpx-player-container';
     const video = document.createElement('video');
     video.id = 'v';
-    const wrap = document.createElement('div');
-    wrap.className = 'bpx-player-subtitle-wrap';
-    container.append(video, wrap);
+    const layer = document.createElement('div');
+    layer.className = classOf(BILI_CAPTION_SELECTORS.layer);
+    container.append(video, layer);
     document.body.replaceChildren(container);
     return video;
   }
 
-  const captionLayer = () => document.querySelector('.bpx-player-subtitle-wrap') as HTMLElement;
+  const captionLayer = () => document.querySelector(BILI_CAPTION_SELECTORS.layer) as HTMLElement;
 
-  /** Put a caption on the layer the way the player does (major line, optional minor line). */
+  /** Put a caption on the layer: the major line, and optionally a second line under it. */
   function showCaption(major: string, minor?: string): void {
-    const group = (kind: string, text: string) => {
+    const line = (className: string, text: string) => {
       const div = document.createElement('div');
-      div.className = `bili-subtitle-x-subtitle-panel-${kind}-group`;
+      div.className = className;
       const span = document.createElement('span');
       span.textContent = text;
       div.appendChild(span);
       return div;
     };
-    const groups = [group('major', major)];
-    if (minor) groups.push(group('minor', minor));
-    captionLayer().replaceChildren(...groups);
+    const lines = [line(classOf(BILI_CAPTION_SELECTORS.majorLine), major)];
+    if (minor) lines.push(line('other-line', minor));
+    captionLayer().replaceChildren(...lines);
   }
 
   const json = (value: unknown) =>

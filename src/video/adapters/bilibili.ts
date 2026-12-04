@@ -1,9 +1,17 @@
 import type { AdapterFactory, CueListener, SiteAdapter, SubtitleCue, TrackInfo } from '../adapter';
+import { observeCaptionText } from './caption-dom';
 
-/** Caption DOM text must hold still this long before it counts as a cue (degraded path). */
-const CAPTION_SETTLE_MS = 400;
-/** Degraded-path cues have no end time; show each for this long at most. */
-const LIVE_CUE_SECONDS = 6;
+/**
+ * bilibili's own caption markup (bpx player). These class names are the
+ * site's, not ours: unit tests build their mock DOM from this object, and only
+ * the manual smoke checks them against the real player (ADR-0008).
+ */
+export const BILI_CAPTION_SELECTORS = {
+  /** The layer the player draws its captions into. */
+  layer: '.bpx-player-subtitle-wrap',
+  /** The line in the track's language; a bilingual caption adds a minor line under it. */
+  majorLine: '.bili-subtitle-x-subtitle-panel-major-group',
+} as const;
 
 const VIEW_API = 'https://api.bilibili.com/x/web-interface/view';
 /**
@@ -85,11 +93,11 @@ export function parseSubtitleFile(source: string): SubtitleCue[] {
 }
 
 function subtitleWrap(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.bpx-player-subtitle-wrap');
+  return document.querySelector<HTMLElement>(BILI_CAPTION_SELECTORS.layer);
 }
 
 function nativeCaptionText(): string {
-  const major = document.querySelector('.bili-subtitle-x-subtitle-panel-major-group');
+  const major = document.querySelector(BILI_CAPTION_SELECTORS.majorLine);
   return (major?.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -165,30 +173,12 @@ export function createBilibiliAdapter(
       return cues;
     },
     observeCues(listener: CueListener): () => void {
-      let lastEmitted = '';
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const settle = () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = null;
-          const text = nativeCaptionText();
-          if (text === lastEmitted) return;
-          lastEmitted = text;
-          const start = video.currentTime;
-          // Empty text: the player cleared its caption area (see CueListener).
-          listener(text ? [{ start, end: start + LIVE_CUE_SECONDS, text }] : []);
-        }, CAPTION_SETTLE_MS);
-      };
-      const observer = new MutationObserver(settle);
-      const root = subtitleWrap() ?? document.body;
-      observer.observe(root, { childList: true, subtree: true, characterData: true });
-      // A caption already up (say, switched on while paused) changes nothing
-      // in the DOM until playback resumes: read it once now.
-      settle();
-      return () => {
-        observer.disconnect();
-        if (timer) clearTimeout(timer);
-      };
+      return observeCaptionText({
+        root: subtitleWrap() ?? document.body,
+        readText: nativeCaptionText,
+        video,
+        listener,
+      });
     },
     suppressNative(on: boolean): void {
       const wrap = subtitleWrap();

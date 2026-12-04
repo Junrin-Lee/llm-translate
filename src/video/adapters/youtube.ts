@@ -15,6 +15,17 @@ const CAPTION_SETTLE_MS = 400;
 const LIVE_CUE_SECONDS = 6;
 /** Statuses that say the signed URL itself was turned down, not that the server failed. */
 const SIGNATURE_REJECTED = new Set([401, 403]);
+/**
+ * YouTube's own player markup. These names are the site's, not ours: unit
+ * tests may mock them, and only the manual smoke checks them against the real
+ * player (ADR-0008).
+ */
+const YT_PLAYER_SELECTORS = {
+  player: '#movie_player',
+  ccButton: '#movie_player .ytp-subtitles-button',
+  captionWindow: '#movie_player .ytp-caption-window-container',
+  captionSegment: '#movie_player .ytp-caption-segment',
+} as const;
 
 export interface YoutubeDeps {
   bridge?: HookBridge;
@@ -52,7 +63,7 @@ export function trackUrl(signed: string, track: YtCaptionTrack): string {
 }
 
 function ccButton(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('#movie_player .ytp-subtitles-button');
+  return document.querySelector<HTMLElement>(YT_PLAYER_SELECTORS.ccButton);
 }
 
 function ccIsOn(): boolean {
@@ -60,11 +71,11 @@ function ccIsOn(): boolean {
 }
 
 function captionContainer(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('#movie_player .ytp-caption-window-container');
+  return document.querySelector<HTMLElement>(YT_PLAYER_SELECTORS.captionWindow);
 }
 
 function captionText(): string {
-  const segments = document.querySelectorAll('#movie_player .ytp-caption-segment');
+  const segments = document.querySelectorAll(YT_PLAYER_SELECTORS.captionSegment);
   return Array.from(segments)
     .map((s) => s.textContent ?? '')
     .join(' ')
@@ -79,7 +90,7 @@ export function createYoutubeAdapter(
   video: HTMLVideoElement,
   deps: YoutubeDeps = {},
 ): SiteAdapter | null {
-  if (!document.getElementById('movie_player')) return null;
+  if (!document.querySelector(YT_PLAYER_SELECTORS.player)) return null;
   sharedBridge ??= createHookBridge();
   const bridge = deps.bridge ?? sharedBridge;
   const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
@@ -239,7 +250,7 @@ export function createYoutubeAdapter(
           listener(text ? [{ start, end: start + LIVE_CUE_SECONDS, text }] : []);
         }, CAPTION_SETTLE_MS);
       });
-      const root = document.getElementById('movie_player') ?? document.body;
+      const root = document.querySelector(YT_PLAYER_SELECTORS.player) ?? document.body;
       observer.observe(root, { childList: true, subtree: true, characterData: true });
       return () => {
         observer.disconnect();
