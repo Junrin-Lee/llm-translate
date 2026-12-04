@@ -52,8 +52,9 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
 
   const done = new Set<number>();
   const failed = new Set<number>();
-  const controller = new AbortController();
-  let inFlight = false;
+  /** The one batch in flight, with its own abort so a seek can drop just that request. */
+  let current: { controller: AbortController; batch: CueItem[] } | null = null;
+  let disposed = false;
   let playhead = 0;
 
   function pending(index: number): boolean {
@@ -73,7 +74,7 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
   }
 
   async function pump(): Promise<void> {
-    if (inFlight || controller.signal.aborted) return;
+    if (current || disposed) return;
     const start = nextIndex();
     if (start === -1) return;
     const limit = playhead + windowSeconds;
@@ -84,10 +85,12 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
     }
     const context = cues.slice(Math.max(0, start - contextSize), start).map((c) => c.text);
 
-    inFlight = true;
+    const request = { controller: new AbortController(), batch };
+    current = request;
+    const { signal } = request.controller;
     try {
-      const result = await translate(batch, context, controller.signal);
-      if (controller.signal.aborted) return;
+      const result = await translate(batch, context, signal);
+      if (signal.aborted) return;
       for (const item of batch) {
         const text = result.get(item.id);
         if (text) {
@@ -98,11 +101,13 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
         }
       }
     } catch (error) {
-      if (controller.signal.aborted) return;
+      // Aborted by dispose, or by a seek that already started the next batch;
+      // the cues stay pending so coming back to them asks again.
+      if (signal.aborted) return;
       for (const item of batch) failed.add(item.id);
       onError(error);
     } finally {
-      inFlight = false;
+      if (current === request) current = null;
     }
     void pump();
   }
@@ -117,13 +122,22 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
       // A jump is the user's second chance: whatever failed inside the new
       // window is worth one more request.
       const limit = time + windowSeconds;
+      const inWindow = (index: number) => cues[index].end >= time && cues[index].start <= limit;
       for (const index of Array.from(failed)) {
-        if (cues[index].end >= time && cues[index].start <= limit) failed.delete(index);
+        if (inWindow(index)) failed.delete(index);
+      }
+      // The batch in flight belongs to the window left behind: drop it rather
+      // than make the new position wait for it (ADR-0008: a jump reopens the window).
+      if (current && !current.batch.some((item) => inWindow(item.id))) {
+        current.controller.abort();
+        current = null;
       }
       void pump();
     },
     dispose() {
-      controller.abort();
+      disposed = true;
+      current?.controller.abort();
+      current = null;
     },
   };
 }
@@ -136,7 +150,7 @@ export interface LiveTranslatorOptions {
 }
 
 export interface LiveTranslator {
-  /** A cue just started showing. Translated one at a time, in arrival order. */
+  /** A cue just started showing. Translated one at a time; a newer cue replaces one still waiting. */
   push(cue: SubtitleCue): void;
   dispose(): void;
 }
@@ -150,7 +164,12 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
   const { translate, onTranslated, onError } = opts;
   const contextSize = opts.contextSize ?? 3;
   const controller = new AbortController();
-  const queue: SubtitleCue[] = [];
+  /**
+   * The player shows one caption at a time, so only the newest cue still waiting
+   * is worth a request: one replaced before its turn came would land off screen.
+   */
+  let next: { cue: SubtitleCue; context: string[] } | null = null;
+  /** Every cue seen, translated or skipped, so context does not lose a line. */
   const recent: string[] = [];
   let busy = false;
 
@@ -158,14 +177,11 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
     if (busy) return;
     busy = true;
     try {
-      while (queue.length > 0 && !controller.signal.aborted) {
-        const cue = queue.shift() as SubtitleCue;
+      while (next && !controller.signal.aborted) {
+        const { cue, context } = next;
+        next = null;
         try {
-          const result = await translate(
-            [{ id: 0, text: cue.text }],
-            [...recent],
-            controller.signal,
-          );
+          const result = await translate([{ id: 0, text: cue.text }], context, controller.signal);
           if (controller.signal.aborted) return;
           const text = result.get(0);
           if (text) onTranslated(cue, text);
@@ -173,8 +189,6 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
           if (controller.signal.aborted) return;
           onError(error);
         }
-        recent.push(cue.text);
-        if (recent.length > contextSize) recent.shift();
       }
     } finally {
       busy = false;
@@ -183,12 +197,14 @@ export function createLiveTranslator(opts: LiveTranslatorOptions): LiveTranslato
 
   return {
     push(cue) {
-      queue.push(cue);
+      next = { cue, context: [...recent] };
+      recent.push(cue.text);
+      if (recent.length > contextSize) recent.shift();
       void drain();
     },
     dispose() {
       controller.abort();
-      queue.length = 0;
+      next = null;
     },
   };
 }

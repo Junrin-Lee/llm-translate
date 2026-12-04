@@ -70,7 +70,7 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
-  it('keeps one request in flight and continues from the playhead after a seek', async () => {
+  it('keeps one request in flight while the playhead moves inside the window', async () => {
     const first: { resolve?: (m: Map<number, string>) => void } = {};
     const calls: CueItem[][] = [];
     const translate: TranslateCuesFn = async (cues) => {
@@ -92,14 +92,52 @@ describe('createWindowTranslator', () => {
     });
     w.tick(0);
     w.tick(5);
-    w.seek(500); // jump far ahead while the first batch is still pending
+    w.seek(5); // a short jump that keeps the pending batch inside the window
     expect(calls).toHaveLength(1);
-    first.resolve?.(new Map());
+    first.resolve?.(new Map(calls[0].map((c) => [c.id, 'x'])));
     await flush();
     await flush();
-    await flush();
-    // The next batch starts at the new playhead (cue 50), not where the old window left off.
+    expect(calls[1][0].id).toBe(2);
+    w.dispose();
+  });
+
+  it('aborts the pending batch and asks for the new window at once when a seek leaves it behind', async () => {
+    const signals: AbortSignal[] = [];
+    const calls: CueItem[][] = [];
+    const translated: number[] = [];
+    const translate: TranslateCuesFn = async (cues, _context, signal) => {
+      calls.push(cues);
+      signals.push(signal);
+      if (calls.length === 1) {
+        // The opening batch hangs until it is aborted.
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('Request aborted')));
+        });
+      }
+      return new Map(cues.map((c) => [c.id, `[[MT]] ${c.text}`]));
+    };
+    const errors: unknown[] = [];
+    const w = createWindowTranslator({
+      cues: track(100),
+      translate,
+      windowSeconds: 30,
+      batchSize: 2,
+      onTranslated: (i) => translated.push(i),
+      onError: (e) => errors.push(e),
+    });
+    w.tick(0);
+    w.seek(500);
+    expect(signals[0].aborted).toBe(true);
+    expect(calls).toHaveLength(2);
     expect(calls[1][0].id).toBe(50);
+    await flush();
+    await flush();
+    // The aborted batch is neither an error nor marked failed: seeking back retries it.
+    expect(errors).toEqual([]);
+    expect(translated.slice(0, 2)).toEqual([50, 51]);
+    w.seek(0);
+    await flush();
+    expect(calls.some((batch, n) => n > 1 && batch[0].id === 0)).toBe(true);
     w.dispose();
   });
 
@@ -165,7 +203,7 @@ describe('createWindowTranslator', () => {
 });
 
 describe('createLiveTranslator', () => {
-  it('translates cues one at a time in arrival order with the recent cues as context', async () => {
+  it('translates cues one at a time, skipping ones the player already replaced, with every recent cue as context', async () => {
     const { calls, translate } = stub();
     const out: string[] = [];
     const live = createLiveTranslator({
@@ -176,13 +214,14 @@ describe('createLiveTranslator', () => {
     });
     const [a, b, c] = track(3);
     live.push(a);
-    live.push(b);
+    live.push(b); // replaced by c before a's reply arrives
     live.push(c);
     await flush();
     await flush();
     await flush();
-    expect(out).toEqual(['[[MT]] cue 0', '[[MT]] cue 1', '[[MT]] cue 2']);
-    expect(calls.map((x) => x.context)).toEqual([[], ['cue 0'], ['cue 0', 'cue 1']]);
+    expect(out).toEqual(['[[MT]] cue 0', '[[MT]] cue 2']);
+    // The skipped cue still counts as context for the next one.
+    expect(calls.map((x) => x.context)).toEqual([[], ['cue 0', 'cue 1']]);
     live.dispose();
   });
 
