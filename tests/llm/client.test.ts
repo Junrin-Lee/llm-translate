@@ -166,6 +166,43 @@ describe('createClient retry', () => {
       { error: { message: 'slow down', type: 'requests', code: 'rate_limit_exceeded' } },
     ],
     ['openai', 'gateway status 503', 'server', 3, { error: { code: 503, message: 'busy' } }],
+    // A broad type travels with a numeric status: the status decides. Only an
+    // explicit permanent kind (spent quota) outranks it.
+    [
+      'openai',
+      'api_error with status 401',
+      'auth',
+      1,
+      { error: { type: 'api_error', code: 401, message: 'no auth' } },
+    ],
+    [
+      'openai',
+      'invalid_request_error with status 429',
+      'rate_limit',
+      3,
+      { error: { type: 'invalid_request_error', code: 429, message: 'slow down' } },
+    ],
+    [
+      'openai',
+      'invalid_request_error with status "503"',
+      'server',
+      3,
+      { error: { type: 'invalid_request_error', code: '503', message: 'busy' } },
+    ],
+    [
+      'anthropic',
+      'api_error with status 401',
+      'auth',
+      1,
+      { type: 'error', error: { type: 'api_error', code: 401, message: 'no auth' } },
+    ],
+    [
+      'openai',
+      'insufficient_quota with status 429',
+      'bad_response',
+      1,
+      { error: { type: 'insufficient_quota', code: 429, message: 'quota' } },
+    ],
   ] as const)('a %s 200 carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, body) => {
     const fetchImpl = recordingFetch(() => jsonResponse(body));
     const sleeps: number[] = [];
@@ -279,6 +316,41 @@ describe('createClient retry', () => {
     ],
     ['anthropic', 'no detail', 'bad_response', 1, 'data: {"type":"error"}\n\n'],
     ['anthropic', 'a non-JSON frame', 'bad_response', 1, 'event: error\ndata: upstream broke\n\n'],
+    [
+      'openai',
+      'api_error with status 401',
+      'auth',
+      1,
+      'event: error\ndata: {"error":{"type":"api_error","code":401,"message":"no auth"}}\n\n',
+    ],
+    [
+      'openai',
+      'invalid_request_error with status 429',
+      'rate_limit',
+      3,
+      'data: {"error":{"type":"invalid_request_error","code":429,"message":"slow down"}}\n\n',
+    ],
+    [
+      'openai',
+      'invalid_request_error with status "503"',
+      'server',
+      3,
+      'event: error\ndata: {"error":{"type":"invalid_request_error","code":"503","message":"busy"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'api_error with status 401',
+      'auth',
+      1,
+      'event: error\ndata: {"type":"error","error":{"type":"api_error","code":401,"message":"no auth"}}\n\n',
+    ],
+    [
+      'openai',
+      'insufficient_quota with status 429',
+      'bad_response',
+      1,
+      'data: {"error":{"type":"insufficient_quota","code":429,"message":"quota"}}\n\n',
+    ],
   ] as const)('a %s stream carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, frame) => {
     const fetchImpl = recordingFetch(() => sseResponse([': keepalive\n\n', frame]));
     const sleeps: number[] = [];

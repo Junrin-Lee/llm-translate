@@ -108,14 +108,22 @@ export async function errorFromResponse(
 }
 
 /**
+ * Spent quota or credit: retrying cannot help, whatever HTTP status a gateway
+ * puts next to it.
+ */
+const PERMANENT_KINDS: ReadonlySet<string> = new Set([
+  'insufficient_quota',
+  'billing_error',
+  'billing_hard_limit_reached',
+]);
+
+/**
  * Error kinds a 200 error body names in `error.type` / `error.code` (OpenAI's
  * and Anthropic's own names), mapped to the code their HTTP counterpart gets.
  * Checked in order, so a specific name (`invalid_api_key`) wins over the broad
  * one it travels with (`invalid_request_error`).
  */
 const BODY_ERROR_KINDS: ReadonlyArray<[LlmErrorCode, ReadonlySet<string>]> = [
-  // Spent quota or credit: retrying cannot help.
-  ['bad_response', new Set(['insufficient_quota', 'billing_error', 'billing_hard_limit_reached'])],
   [
     'auth',
     new Set([
@@ -155,6 +163,10 @@ function codeForStatus(status: number): LlmErrorCode {
  * failure over HTTP would be: overload and rate limits stay retryable, auth,
  * quota and invalid requests do not, and anything unrecognised (a bare
  * message, a non-JSON frame) is not retried either.
+ *
+ * Precedence: an explicit permanent kind (spent quota) first, then an HTTP
+ * status in `code`, which says more than the broad type it travels with
+ * (`api_error` + 401 is an auth failure), and only then the names.
  */
 export function codeForBodyError(error: unknown): LlmErrorCode {
   if (error === null || typeof error !== 'object') return 'bad_response';
@@ -162,11 +174,12 @@ export function codeForBodyError(error: unknown): LlmErrorCode {
   const names = [type, code]
     .filter((v): v is string => typeof v === 'string')
     .map((v) => v.toLowerCase());
+  if (names.some((name) => PERMANENT_KINDS.has(name))) return 'bad_response';
+  const status = typeof code === 'number' ? code : Number(code);
+  if (Number.isInteger(status) && status >= 400 && status <= 599) return codeForStatus(status);
   for (const [result, kinds] of BODY_ERROR_KINDS) {
     if (names.some((name) => kinds.has(name))) return result;
   }
-  const status = typeof code === 'number' ? code : Number(code);
-  if (Number.isInteger(status) && status >= 400 && status <= 599) return codeForStatus(status);
   return 'bad_response';
 }
 
