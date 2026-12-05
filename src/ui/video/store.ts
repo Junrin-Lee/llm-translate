@@ -80,7 +80,11 @@ let state: VideoState = {
 const listeners = new Set<() => void>();
 
 let settings: AppSettings | null = null;
-let candidate: SiteAdapter | null = null;
+/**
+ * What the last probe found, with the URL it looked at. The adapter is bound to
+ * that URL (bilibili's to its episode), so it is only reused on the same one.
+ */
+let candidate: { href: string; adapter: SiteAdapter } | null = null;
 let adapter: SiteAdapter | null = null;
 let cues: SubtitleCue[] = [];
 const translations = new Map<string, string>();
@@ -91,9 +95,10 @@ let detach: (() => void)[] = [];
 let watching = false;
 let probeTimer: ReturnType<typeof setTimeout> | null = null;
 /**
- * The URL the candidate or the running adapter belongs to (set by the probe
- * that found it, or by a start() that found its own), so a media reload on a
- * new URL restarts cleanly.
+ * The URL the store last looked at (set when a probe begins and once a start()
+ * has its adapter), so a media reload on another URL counts as a navigation.
+ * It says nothing about which URL the candidate belongs to: a probe still
+ * detecting has already moved it on.
  */
 let probedHref = '';
 /** What a navigation does, once watch() has set it up; a no-op before that. */
@@ -162,7 +167,7 @@ function rectOf(video: HTMLVideoElement): VideoState['rect'] {
 
 /** Recompute the overlay for the current playhead (and the rect for both overlay and toggle). */
 function refresh(): void {
-  const video = (adapter ?? candidate)?.video;
+  const video = (adapter ?? candidate?.adapter)?.video;
   if (!video) return;
   if (!adapter) {
     setState({ rect: rectOf(video) });
@@ -215,8 +220,8 @@ async function probe(): Promise<void> {
     return;
   }
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
-  candidate = available ? found : null;
-  setState({ available, rect: candidate ? rectOf(candidate.video) : null });
+  candidate = available && found ? { href, adapter: found } : null;
+  setState({ available, rect: candidate ? rectOf(candidate.adapter.video) : null });
   if (available && rememberedSites().includes(location.hostname)) void start();
 }
 
@@ -344,9 +349,11 @@ export async function start(): Promise<void> {
     navigated();
     return true;
   };
-  // A candidate is bound to the URL its probe ran on (bilibili's to its episode).
+  // A candidate is bound to the URL its probe ran on (bilibili's to its
+  // episode); one found on another URL is no use here, even while a probe of
+  // this URL is still detecting.
   const found =
-    candidate && probedHref === href ? candidate : findAdapter(FACTORIES, document, location);
+    candidate?.href === href ? candidate.adapter : findAdapter(FACTORIES, document, location);
   const info = found ? await found.detect() : null;
   if (!live() || moved()) return;
   if (!found || !info) {

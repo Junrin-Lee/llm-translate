@@ -312,6 +312,41 @@ describe('video store start()', () => {
       store.stop();
     });
 
+    it("does not take the previous URL's candidate while a probe of the new URL is still detecting", async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episodeA = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = episodeA.adapter;
+      await store.watch();
+      expect(store.getState().available).toBe(true);
+      moveTo('?p=2');
+      // Episode B's <track> shows up before any media event: a DOM-driven
+      // probe looks at the new URL and waits on the site for its answer.
+      let detectedB: (info: TrackInfo) => void = () => {};
+      const answerB = new Promise<TrackInfo>((r) => {
+        detectedB = r;
+      });
+      const episodeB = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = { ...episodeB.adapter, detect: () => answerB };
+      document.body.appendChild(document.createElement('track'));
+      // Past the probe's DOM-churn delay: B's probe has started and is waiting.
+      await new Promise((r) => setTimeout(r, 600));
+      const starting = store.start();
+      await flush();
+      episodeA.resolve([{ start: 0, end: 3, text: 'episode A' }]);
+      await flush();
+      expect(fx.rpc).toEqual([]);
+      detectedB({ lang: 'en', complete: true });
+      await episodeB.loading;
+      episodeB.resolve([{ start: 0, end: 3, text: 'episode B' }]);
+      await starting;
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode B']]);
+      store.stop();
+      for (const node of document.body.querySelectorAll('track')) node.remove();
+    });
+
     it('sends nothing when the URL changes while the track is loading', async () => {
       fx.settings = settingsWith('zh-CN');
       const store = await loadStore();
