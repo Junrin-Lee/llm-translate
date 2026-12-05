@@ -265,6 +265,52 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
+  it('takes the context from the end of the batch actually sent, not the cues before it in the track', async () => {
+    const { calls, translate } = stub();
+    const cues: SubtitleCue[] = [
+      { start: 0, end: 20, text: 'A' },
+      { start: 5, end: 10, text: 'B' }, // over at 10 s: left out of the first batch
+      { start: 10, end: 12, text: 'C' },
+      { start: 12, end: 14, text: 'D' },
+    ];
+    const w = createWindowTranslator({
+      cues,
+      translate,
+      batchSize: 2,
+      contextSize: 2,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(10);
+    await flush();
+    await flush();
+    expect(calls.map((c) => c.cues.map((cue) => cue.text))).toEqual([['A', 'C'], ['D']]);
+    expect(calls[0].context).toEqual([]);
+    expect(calls[1].context).toEqual(['A', 'C']);
+    w.dispose();
+  });
+
+  it('after a seek, takes the context from the cues before the new position', async () => {
+    const { calls, translate } = stub();
+    const w = createWindowTranslator({
+      cues: track(30),
+      translate,
+      windowSeconds: 30,
+      batchSize: 3,
+      contextSize: 2,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(0);
+    await flush();
+    await flush();
+    w.seek(200);
+    await flush();
+    const afterSeek = calls.find((c) => c.cues[0].id === 20);
+    expect(afterSeek?.context).toEqual(['cue 18', 'cue 19']);
+    w.dispose();
+  });
+
   it('does not give a failed cue that ended exactly at the seek target another try', async () => {
     const calls: CueItem[][] = [];
     const translate: TranslateCuesFn = async (cues) => {

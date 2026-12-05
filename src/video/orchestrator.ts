@@ -56,6 +56,13 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
   let current: { controller: AbortController; batch: CueItem[] } | null = null;
   let disposed = false;
   let playhead = 0;
+  /**
+   * Source text of the last `contextSize` cues actually sent since the window
+   * (re)opened: the next batch carries them as context (ADR-0008), so a cue a
+   * batch skipped does not push out one it sent. Null until the first batch
+   * after a start or a seek; the cues before that batch in the track stand in.
+   */
+  let sent: string[] | null = null;
 
   function pending(index: number): boolean {
     return !done.has(index) && !failed.has(index);
@@ -91,7 +98,9 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
       // line inside a long one), and would be translated for nothing.
       if (pending(i) && notOver(i, playhead)) batch.push({ id: i, text: cues[i].text });
     }
-    const context = cues.slice(Math.max(0, start - contextSize), start).map((c) => c.text);
+    const context = sent ?? cues.slice(Math.max(0, start - contextSize), start).map((c) => c.text);
+    sent =
+      contextSize > 0 ? [...context, ...batch.map((item) => item.text)].slice(-contextSize) : [];
 
     const request = { controller: new AbortController(), batch };
     current = request;
@@ -150,6 +159,9 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
           current = null;
         }
       }
+      // A reopened window starts its context over from the new position; a
+      // batch kept in flight carries on the run it belongs to.
+      if (!current) sent = null;
       void pump();
     },
     dispose() {
