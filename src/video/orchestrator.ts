@@ -134,14 +134,21 @@ export function createWindowTranslator(opts: WindowTranslatorOptions): WindowTra
       for (const index of Array.from(failed)) {
         if (inWindow(index)) failed.delete(index);
       }
-      // Unless the batch in flight holds the first cue the new position needs,
-      // it belongs to the window left behind (or lies past cues a seek back
-      // uncovered): drop it rather than make the new position wait for it
-      // (ADR-0008: a jump reopens the window).
-      const first = nextIndex();
-      if (current && !current.batch.some((item) => item.id === first)) {
-        current.controller.abort();
-        current = null;
+      // Unless the batch in flight holds the first cue the new position needs
+      // and every pending cue showing there, it belongs to the window left
+      // behind (or leaves out cues a seek back uncovered): drop it rather than
+      // make the new position wait for it (ADR-0008: a jump reopens the window).
+      if (current) {
+        const asked = new Set(current.batch.map((item) => item.id));
+        const first = nextIndex();
+        const showing = (index: number) => cues[index].start <= time && notOver(index, time);
+        const missing = cues.some(
+          (_, index) => pending(index) && showing(index) && !asked.has(index),
+        );
+        if (!asked.has(first) || missing) {
+          current.controller.abort();
+          current = null;
+        }
       }
       void pump();
     },

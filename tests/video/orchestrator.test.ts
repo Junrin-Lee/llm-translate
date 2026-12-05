@@ -236,6 +236,35 @@ describe('createWindowTranslator', () => {
     w.dispose();
   });
 
+  it('drops the batch in flight when a seek back shows a pending cue it leaves out', async () => {
+    const signals: AbortSignal[] = [];
+    const calls: CueItem[][] = [];
+    const translate: TranslateCuesFn = (cues, _context, signal) => {
+      calls.push(cues);
+      signals.push(signal);
+      return new Promise(() => {});
+    };
+    const cues: SubtitleCue[] = [
+      { start: 0, end: 20, text: 'A' },
+      { start: 5, end: 10, text: 'B' }, // over at 10 s, showing again at 6 s
+      { start: 10, end: 12, text: 'C' },
+    ];
+    const w = createWindowTranslator({
+      cues,
+      translate,
+      onTranslated: () => {},
+      onError: () => {},
+    });
+    w.tick(10);
+    expect(calls[0].map((c) => c.text)).toEqual(['A', 'C']);
+    // The batch still starts with A, the first cue needed at 6 s, but B shows
+    // there too and is not in it: B must not wait for this batch to return.
+    w.seek(6);
+    expect(signals[0].aborted).toBe(true);
+    expect(calls[1].map((c) => c.text)).toEqual(['A', 'B', 'C']);
+    w.dispose();
+  });
+
   it('does not give a failed cue that ended exactly at the seek target another try', async () => {
     const calls: CueItem[][] = [];
     const translate: TranslateCuesFn = async (cues) => {
