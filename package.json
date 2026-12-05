@@ -38,7 +38,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/selenium-webdriver": "^4.35.6",
     "@wxt-dev/module-react": "^1.2.2",
-    "happy-dom": "^20.10.6",
+    "happy-dom": "^21.0.4",
     "selenium-webdriver": "^4.45.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10",
