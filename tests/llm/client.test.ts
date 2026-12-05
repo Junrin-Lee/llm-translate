@@ -203,6 +203,17 @@ describe('createClient retry', () => {
       1,
       { error: { type: 'insufficient_quota', code: 429, message: 'quota' } },
     ],
+    // Only a number or a string of digits is a status; anything else in
+    // `code` is an unknown error, not retried.
+    ['openai', 'code [503]', 'bad_response', 1, { error: { code: [503], message: 'busy' } }],
+    [
+      'openai',
+      'a code object without toString',
+      'bad_response',
+      1,
+      { error: { code: { toString: null }, message: 'odd' } },
+    ],
+    ['openai', 'code " 503"', 'bad_response', 1, { error: { code: ' 503', message: 'busy' } }],
   ] as const)('a %s 200 carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, body) => {
     const fetchImpl = recordingFetch(() => jsonResponse(body));
     const sleeps: number[] = [];
@@ -350,6 +361,20 @@ describe('createClient retry', () => {
       'bad_response',
       1,
       'data: {"error":{"type":"insufficient_quota","code":429,"message":"quota"}}\n\n',
+    ],
+    [
+      'openai',
+      'code [503]',
+      'bad_response',
+      1,
+      'event: error\ndata: {"error":{"code":[503],"message":"busy"}}\n\n',
+    ],
+    [
+      'openai',
+      'a code object without toString',
+      'bad_response',
+      1,
+      'event: error\ndata: {"error":{"code":{"toString":null},"message":"odd"}}\n\n',
     ],
   ] as const)('a %s stream carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, frame) => {
     const fetchImpl = recordingFetch(() => sseResponse([': keepalive\n\n', frame]));

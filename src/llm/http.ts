@@ -159,6 +159,19 @@ function codeForStatus(status: number): LlmErrorCode {
 }
 
 /**
+ * The HTTP status a gateway put in `error.code`: a number, or a string of
+ * digits only, between 400 and 599. Any other value (an array, an object, a
+ * padded string) is not a status, and is never coerced into one.
+ */
+function statusInCode(code: unknown): number | null {
+  let status: number;
+  if (typeof code === 'number') status = code;
+  else if (typeof code === 'string' && /^\d+$/.test(code)) status = Number(code);
+  else return null;
+  return Number.isInteger(status) && status >= 400 && status <= 599 ? status : null;
+}
+
+/**
  * Classify an error reported in a 200 body or stream frame the way the same
  * failure over HTTP would be: overload and rate limits stay retryable, auth,
  * quota and invalid requests do not, and anything unrecognised (a bare
@@ -175,8 +188,8 @@ export function codeForBodyError(error: unknown): LlmErrorCode {
     .filter((v): v is string => typeof v === 'string')
     .map((v) => v.toLowerCase());
   if (names.some((name) => PERMANENT_KINDS.has(name))) return 'bad_response';
-  const status = typeof code === 'number' ? code : Number(code);
-  if (Number.isInteger(status) && status >= 400 && status <= 599) return codeForStatus(status);
+  const status = statusInCode(code);
+  if (status !== null) return codeForStatus(status);
   for (const [result, kinds] of BODY_ERROR_KINDS) {
     if (names.some((name) => kinds.has(name))) return result;
   }
