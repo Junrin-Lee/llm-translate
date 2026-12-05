@@ -195,6 +195,134 @@ describe('createClient retry', () => {
     expect(deltas).toEqual(['hi']);
     expect(fetchImpl.calls).toHaveLength(2);
   });
+
+  // An error frame inside a 200 stream is classified like an error in a 200
+  // body: only overload and rate limits are worth another try.
+  it.each([
+    [
+      'openai',
+      'quota used up',
+      'bad_response',
+      1,
+      'data: {"error":{"type":"insufficient_quota","code":"insufficient_quota","message":"quota"}}\n\n',
+    ],
+    [
+      'openai',
+      'an invalid key (event: error)',
+      'auth',
+      1,
+      'event: error\ndata: {"error":{"type":"invalid_request_error","code":"invalid_api_key","message":"bad key"}}\n\n',
+    ],
+    [
+      'openai',
+      'an invalid request',
+      'bad_response',
+      1,
+      'data: {"error":{"type":"invalid_request_error","message":"bad param"}}\n\n',
+    ],
+    [
+      'openai',
+      'an unrecognised message',
+      'bad_response',
+      1,
+      'event: error\ndata: {"error":{"message":"No endpoints found"}}\n\n',
+    ],
+    ['openai', 'a non-JSON frame', 'bad_response', 1, 'event: error\ndata: upstream broke\n\n'],
+    [
+      'openai',
+      'a rate limit',
+      'rate_limit',
+      3,
+      'data: {"error":{"type":"requests","code":"rate_limit_exceeded","message":"slow down"}}\n\n',
+    ],
+    [
+      'openai',
+      'a gateway status 503',
+      'server',
+      3,
+      'event: error\ndata: {"error":{"code":503,"message":"busy"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'overload',
+      'server',
+      3,
+      'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'a rate limit',
+      'rate_limit',
+      3,
+      'event: error\ndata: {"type":"error","error":{"type":"rate_limit_error","message":"slow"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'an auth failure',
+      'auth',
+      1,
+      'event: error\ndata: {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'spent credit',
+      'bad_response',
+      1,
+      'event: error\ndata: {"type":"error","error":{"type":"billing_error","message":"credit balance too low"}}\n\n',
+    ],
+    [
+      'anthropic',
+      'an invalid request',
+      'bad_response',
+      1,
+      'event: error\ndata: {"type":"error","error":{"type":"invalid_request_error","message":"bad"}}\n\n',
+    ],
+    ['anthropic', 'no detail', 'bad_response', 1, 'data: {"type":"error"}\n\n'],
+    ['anthropic', 'a non-JSON frame', 'bad_response', 1, 'event: error\ndata: upstream broke\n\n'],
+  ] as const)('a %s stream carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, frame) => {
+    const fetchImpl = recordingFetch(() => sseResponse([': keepalive\n\n', frame]));
+    const sleeps: number[] = [];
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(client.stream(req, () => {})).rejects.toMatchObject({ code });
+    expect(fetchImpl.calls).toHaveLength(calls);
+    expect(sleeps).toEqual(calls === 3 ? [500, 1000] : []);
+  });
+
+  // Once text has been handed on, a retry would repeat it: even a retryable
+  // error then surfaces as it is.
+  it.each([
+    [
+      'openai',
+      [
+        'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+        'data: {"error":{"type":"server_error","message":"busy"}}\n\n',
+      ],
+    ],
+    [
+      'anthropic',
+      [
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+      ],
+    ],
+  ] as const)('a %s stream that fails after emitting text is not retried', async (protocol, chunks) => {
+    const fetchImpl = recordingFetch(() => sseResponse([...chunks]));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    const deltas: string[] = [];
+    await expect(client.stream(req, (d) => deltas.push(d))).rejects.toMatchObject({
+      code: 'server',
+    });
+    expect(deltas).toEqual(['hi']);
+    expect(fetchImpl.calls).toHaveLength(1);
+  });
 });
 
 describe('createClient.listModels', () => {

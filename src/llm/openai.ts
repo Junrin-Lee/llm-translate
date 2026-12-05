@@ -2,6 +2,7 @@ import { endpointFor, normalizeBaseUrl } from './base-url';
 import {
   type AdapterDeps,
   assertProbeBody,
+  codeForBodyError,
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
   errorInBody,
@@ -126,7 +127,7 @@ export function createOpenAiClient(
         json = JSON.parse(ev.data);
       } catch {
         // A non-JSON error frame still carries the failure signal.
-        if (ev.event === 'error') throw new LlmError('server', ev.data);
+        if (ev.event === 'error') throw new LlmError(codeForBodyError(ev.data), ev.data);
         continue; // ignore keep-alive / non-JSON frames
       }
       // Gateways and providers report failures inside a 200 stream as an
@@ -139,7 +140,9 @@ export function createOpenAiClient(
             : typeof errBlock?.message === 'string'
               ? errBlock.message
               : 'Provider reported a stream error';
-        throw new LlmError('server', message);
+        // Classified the way an error in a 200 body is; an `event: error` frame
+        // without an `error` field may carry its type/code at the top level.
+        throw new LlmError(codeForBodyError(errBlock ?? json), message);
       }
       const delta = (json as { choices?: Array<{ delta?: { content?: unknown } }> })?.choices?.[0]
         ?.delta?.content;

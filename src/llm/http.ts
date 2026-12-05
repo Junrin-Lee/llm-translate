@@ -151,11 +151,12 @@ function codeForStatus(status: number): LlmErrorCode {
 }
 
 /**
- * Classify an error reported in a 200 body the way the same failure over HTTP
- * would be: overload and rate limits stay retryable, auth, quota and invalid
- * requests do not, and anything unrecognised is not retried either.
+ * Classify an error reported in a 200 body or stream frame the way the same
+ * failure over HTTP would be: overload and rate limits stay retryable, auth,
+ * quota and invalid requests do not, and anything unrecognised (a bare
+ * message, a non-JSON frame) is not retried either.
  */
-function codeForBodyError(error: unknown): LlmErrorCode {
+export function codeForBodyError(error: unknown): LlmErrorCode {
   if (error === null || typeof error !== 'object') return 'bad_response';
   const { type, code } = error as { type?: unknown; code?: unknown };
   const names = [type, code]

@@ -82,7 +82,8 @@ describe('createOpenAiClient.stream', () => {
     );
     const client = createOpenAiClient(profile, { fetchImpl });
     await expect(client.stream(req, () => {})).rejects.toMatchObject({
-      code: 'server',
+      // Only a message, no type or code to go on: not retried.
+      code: 'bad_response',
       message: expect.stringContaining('No endpoints found that support image input'),
     });
   });
@@ -93,7 +94,8 @@ describe('createOpenAiClient.stream', () => {
     );
     const client = createOpenAiClient(profile, { fetchImpl });
     await expect(client.stream(req, () => {})).rejects.toMatchObject({
-      code: 'server',
+      // Only a message, no type or code to go on: not retried.
+      code: 'bad_response',
       message: expect.stringContaining('quota exceeded'),
     });
   });

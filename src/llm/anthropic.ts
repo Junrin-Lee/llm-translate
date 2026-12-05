@@ -2,6 +2,7 @@ import { endpointFor, normalizeBaseUrl } from './base-url';
 import {
   type AdapterDeps,
   assertProbeBody,
+  codeForBodyError,
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
   errorInBody,
@@ -116,14 +117,15 @@ export function createAnthropicClient(
         json = JSON.parse(ev.data);
       } catch {
         // A non-JSON error frame still carries the failure signal.
-        if (ev.event === 'error') throw new LlmError('server', ev.data);
+        if (ev.event === 'error') throw new LlmError(codeForBodyError(ev.data), ev.data);
         continue;
       }
-      // Anthropic's documented stream-error shape — surface, don't swallow.
+      // Anthropic's documented stream-error shape — surface, don't swallow,
+      // and classify it as an error in a 200 body is (error.type).
       if (ev.event === 'error' || json.type === 'error') {
         const message = json.error?.message;
         throw new LlmError(
-          'server',
+          codeForBodyError(json.error),
           typeof message === 'string' ? message : 'Provider reported a stream error',
         );
       }
