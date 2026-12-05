@@ -485,8 +485,10 @@ test('overlapping <track> cues: seeking back to where only the first shows keeps
     ]);
     // Back to 1 s: the second goes away, the first is still showing and stays drawn.
     await seekTo(page, 1);
-    await expect(original).toHaveText('The first line stays up for a while.');
-    await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
+    // Arrays, not strings: the second node may still be there for a moment
+    // after the seek, and a string match fails at once on two elements.
+    await expect(original).toHaveText(['The first line stays up for a while.']);
+    await expect(translation).toHaveText(['[[MT]] The first line stays up for a while.']);
   } finally {
     await ext.context.close();
   }
@@ -502,6 +504,9 @@ test('overlapping <track> cues: first jump straight into the overlap, then back 
     const original = page.locator('.llmt-video .llmt-video__original');
     const translation = page.locator('.llmt-video .llmt-video__translation');
 
+    // The overlay is up only once the session listens for cue changes; a
+    // jump before that would be missed. Still the session's first position.
+    await expect(page.locator('.llmt-video')).toBeAttached();
     // First jump lands inside the overlap: both cues show, each translated.
     await seekTo(page, 4);
     await expect(original).toHaveText([
@@ -514,8 +519,10 @@ test('overlapping <track> cues: first jump straight into the overlap, then back 
     ]);
     // Drag back to where only the first shows: it stays drawn with its translation.
     await seekTo(page, 1);
-    await expect(original).toHaveText('The first line stays up for a while.');
-    await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
+    // Arrays, not strings: the second node may still be there for a moment
+    // after the seek, and a string match fails at once on two elements.
+    await expect(original).toHaveText(['The first line stays up for a while.']);
+    await expect(translation).toHaveText(['[[MT]] The first line stays up for a while.']);
   } finally {
     await ext.context.close();
   }
