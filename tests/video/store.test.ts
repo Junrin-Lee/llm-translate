@@ -347,6 +347,43 @@ describe('video store start()', () => {
       for (const node of document.body.querySelectorAll('track')) node.remove();
     });
 
+    it("keeps a session started on the new URL when the old URL's probe returns late", async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      let detectedA: (info: TrackInfo) => void = () => {};
+      const episodeA = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = {
+        ...episodeA.adapter,
+        detect: () =>
+          new Promise<TrackInfo>((r) => {
+            detectedA = r;
+          }),
+      };
+      const watching = store.watch();
+      await flush();
+      moveTo('?p=2'); // no LOCATION_EVENT, no media event yet
+      const episodeB = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = episodeB.adapter;
+      const enabling = store.setEnabled(true);
+      await episodeB.loading;
+      episodeB.resolve([{ start: 0, end: 3, text: 'episode B' }]);
+      await enabling;
+      await flush();
+      expect(store.getState().status).toBe('active');
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode B']]);
+      // Episode A's probe answers now: its result is stale and must leave B alone.
+      detectedA({ lang: 'en', complete: true });
+      await watching;
+      await flush();
+      expect(store.getState().status).toBe('active');
+      // The toggle stays up to switch B off (start() checked B's track itself).
+      expect(store.getState().available).toBe(true);
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode B']]);
+      store.stop();
+      fx.onSettings?.(settingsWith('zh-CN'));
+    });
+
     it('sends nothing when the URL changes while the track is loading', async () => {
       fx.settings = settingsWith('zh-CN');
       const store = await loadStore();

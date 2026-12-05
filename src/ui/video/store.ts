@@ -101,6 +101,8 @@ let probeTimer: ReturnType<typeof setTimeout> | null = null;
  * detecting has already moved it on.
  */
 let probedHref = '';
+/** The URL the current session was started on; empty while none runs. */
+let sessionHref = '';
 /** What a navigation does, once watch() has set it up; a no-op before that. */
 let navigated: () => void = () => {};
 /**
@@ -215,8 +217,13 @@ async function probe(): Promise<void> {
   if (page !== navigation) return;
   // Sites switch episodes from their own scripts, and the media event that
   // reports it can come after detect() has answered for the previous one.
+  // The answer is about the old page and is dropped. Navigation cleanup is
+  // due only for what still belongs to the old URL: a session started there,
+  // or, with none running, a toggle no probe has confirmed for the new URL.
+  // A session already started on the new URL is left alone.
   if (location.href !== href) {
-    navigated();
+    const leftBehind = running() ? sessionHref === href : candidate?.href !== location.href;
+    if (leftBehind) navigated();
     return;
   }
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
@@ -343,6 +350,7 @@ export async function start(): Promise<void> {
   // the URL is checked again after every wait up to the first request: a
   // change drops this start and lets the probe look at the new page.
   const href = location.href;
+  sessionHref = href;
   const moved = () => {
     if (location.href === href) return false;
     stop();
@@ -370,6 +378,9 @@ export async function start(): Promise<void> {
   }
   adapter = found;
   probedHref = href;
+  // This start has checked the track itself, so the toggle belongs here even
+  // when no probe has answered for this URL (started by shortcut meanwhile).
+  setState({ available: true });
 
   const video = adapter.video;
   adapter.suppressNative?.(true);
@@ -495,6 +506,7 @@ function cleanup(): void {
   sessionAbort = null;
   adapter?.suppressNative?.(false);
   adapter = null;
+  sessionHref = '';
   cues = [];
   liveShown = [];
   translations.clear();
