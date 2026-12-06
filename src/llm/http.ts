@@ -251,32 +251,46 @@ export function errorInStreamFrame(event: string | undefined, json: unknown): Ll
   return errorInPayload(json, event === 'error', 'Provider reported a stream error');
 }
 
-/** An error body is short: past this, a streamed body is no longer recorded. */
-const STREAM_BODY_RECORD_LIMIT = 64 * 1024;
+/** An error body is short: a streamed body past this many bytes is not kept. */
+export const STREAM_BODY_RECORD_LIMIT = 64 * 1024;
 
 /**
- * Passes a streaming body through unchanged while keeping its text, so a
- * stream that ends without content can be checked for a plain JSON body
- * (see `errorInStreamBody`). Recording stops past a size an error body never
- * reaches; the text kept is then incomplete and parses as nothing.
+ * Passes a streaming body through unchanged while keeping a copy of its bytes,
+ * so a stream that ends without content can be checked for a plain JSON body
+ * (see `errorInStreamBody`). At most `STREAM_BODY_RECORD_LIMIT` bytes are
+ * kept: once the body grows past that, the copy is dropped and the body is
+ * marked incomplete. `text()` decodes the copy only for a body read to its
+ * end within the limit, and is null otherwise (too long, not ended, failed).
  */
 export function recordStreamText(source: ReadableStream<Uint8Array>): {
   body: ReadableStream<Uint8Array>;
-  text: () => string;
+  text: () => string | null;
+  recordedBytes: () => number;
 } {
   const reader = source.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
+  let kept: Uint8Array[] = [];
+  let size = 0;
+  let overflowed = false;
+  let ended = false;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const result = await reader.read();
         if (result.done) {
+          ended = true;
           controller.close();
           return;
         }
-        if (text.length <= STREAM_BODY_RECORD_LIMIT) {
-          text += decoder.decode(result.value, { stream: true });
+        if (!overflowed) {
+          if (size + result.value.byteLength > STREAM_BODY_RECORD_LIMIT) {
+            overflowed = true;
+            kept = [];
+            size = 0;
+          } else {
+            // A copy, so a small view does not hold on to a large buffer.
+            kept.push(result.value.slice());
+            size += result.value.byteLength;
+          }
         }
         controller.enqueue(result.value);
       } catch (error) {
@@ -287,16 +301,29 @@ export function recordStreamText(source: ReadableStream<Uint8Array>): {
       return reader.cancel(reason);
     },
   });
-  return { body, text: () => text };
+  const text = (): string | null => {
+    if (!ended || overflowed) return null;
+    const whole = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of kept) {
+      whole.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    // One whole decode also flushes a character cut off at the end.
+    return new TextDecoder().decode(whole);
+  };
+  return { body, text, recordedBytes: () => size };
 }
 
 /**
  * A gateway may answer a streaming request with a plain 200 JSON body instead
  * of SSE. Given the whole text of a stream that produced no content, returns
  * the error such a body reports (read like any 200 body, see `errorInBody`),
- * or null when the text is not JSON or the JSON reports no error.
+ * or null when the text is not JSON, the JSON reports no error, or there is
+ * no whole text (null: see `recordStreamText`).
  */
-export function errorInStreamBody(text: string): LlmError | null {
+export function errorInStreamBody(text: string | null): LlmError | null {
+  if (text === null) return null;
   let json: unknown;
   try {
     json = JSON.parse(text);

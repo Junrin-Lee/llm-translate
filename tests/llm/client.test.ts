@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createClient } from '@/llm/client';
+import { STREAM_BODY_RECORD_LIMIT } from '@/llm/http';
 import type { ResolvedProfile } from '@/llm/types';
 import { jsonResponse, recordingFetch, sseResponse } from '../helpers';
 
@@ -668,6 +669,117 @@ describe('createClient retry', () => {
     await expect(client.stream(req, (d) => deltas.push(d))).resolves.toEqual({ text: 'hi there' });
     expect(deltas).toEqual(['hi', ' there']);
     expect(fetchImpl.calls).toHaveLength(1);
+  });
+});
+
+// A plain JSON body answering a stream request is read for an error only when
+// all of it was kept: no larger than the record limit, and read to the end.
+// How the body is split into chunks must not change the verdict.
+describe('createClient.stream over a plain JSON body near the record limit', () => {
+  const encoder = new TextEncoder();
+  const LIMIT = STREAM_BODY_RECORD_LIMIT;
+  const noContent = 'The stream ended without any content';
+
+  function bytesResponse(chunks: Uint8Array[]): Response {
+    const queue = chunks.filter((chunk) => chunk.length > 0);
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const chunk = queue.shift();
+          if (chunk) controller.enqueue(chunk);
+          else controller.close();
+        },
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    );
+  }
+
+  /** A top-level 503 body padded to exactly `size` bytes. */
+  function overloadedBody(size: number): Uint8Array {
+    const shell = (pad: string) =>
+      JSON.stringify({ error: null, code: 503, message: 'upstream overloaded', pad });
+    const bytes = encoder.encode(shell('x'.repeat(size - encoder.encode(shell('')).length)));
+    expect(bytes.length).toBe(size);
+    return bytes;
+  }
+
+  function inPieces(body: Uint8Array, size: number): Uint8Array[] {
+    const pieces: Uint8Array[] = [];
+    for (let at = 0; at < body.length; at += size) pieces.push(body.subarray(at, at + size));
+    return pieces;
+  }
+
+  const chunkings: Array<[string, (body: Uint8Array) => Uint8Array[]]> = [
+    ['in one chunk', (body) => [body]],
+    ['split at the limit', (body) => [body.subarray(0, LIMIT), body.subarray(LIMIT)]],
+    [
+      'split one byte past the limit',
+      (body) => [body.subarray(0, LIMIT + 1), body.subarray(LIMIT + 1)],
+    ],
+    ['in 1 KiB chunks', (body) => inPieces(body, 1024)],
+  ];
+
+  async function run(protocol: 'openai' | 'anthropic', chunks: Uint8Array[]) {
+    const fetchImpl = recordingFetch(() => bytesResponse(chunks));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    const deltas: string[] = [];
+    const error = await client
+      .stream(req, (d) => deltas.push(d))
+      .then(
+        () => undefined,
+        (e: { code: string; message: string }) => ({ code: e.code, message: e.message }),
+      );
+    return { error, calls: fetchImpl.calls.length, deltas };
+  }
+
+  const protocols = ['openai', 'anthropic'] as const;
+  const cases = protocols.flatMap((protocol) =>
+    [LIMIT, LIMIT + 1, LIMIT + 2].flatMap((size) =>
+      chunkings.map(([label, split]) => [protocol, size, label, split] as const),
+    ),
+  );
+
+  it.each(
+    cases,
+  )('a %s stream answered by a %i-byte 503 body %s', async (protocol, size, _label, split) => {
+    const outcome = await run(protocol, split(overloadedBody(size)));
+    expect(outcome).toEqual(
+      size <= LIMIT
+        ? { error: { code: 'server', message: 'upstream overloaded' }, calls: 3, deltas: [] }
+        : { error: { code: 'bad_response', message: noContent }, calls: 1, deltas: [] },
+    );
+  });
+
+  it.each(
+    protocols,
+  )('a %s stream does not read a valid JSON prefix past the limit', async (protocol) => {
+    const outcome = await run(protocol, [overloadedBody(LIMIT + 1), encoder.encode('x')]);
+    expect(outcome).toEqual({
+      error: { code: 'bad_response', message: noContent },
+      calls: 1,
+      deltas: [],
+    });
+  });
+
+  it.each(
+    protocols,
+  )('a %s stream flushes the decoder before reading the body', async (protocol) => {
+    const outcome = await run(protocol, [overloadedBody(100), new Uint8Array([0xe4])]);
+    expect(outcome).toEqual({
+      error: { code: 'bad_response', message: noContent },
+      calls: 1,
+      deltas: [],
+    });
+  });
+
+  it.each(protocols)('a %s stream decodes a character split across chunks', async (protocol) => {
+    const body = encoder.encode(JSON.stringify({ code: 401, message: '无权限' }));
+    const cut = body.indexOf(0xe6) + 1;
+    const outcome = await run(protocol, [body.subarray(0, cut), body.subarray(cut)]);
+    expect(outcome).toEqual({ error: { code: 'auth', message: '无权限' }, calls: 1, deltas: [] });
   });
 });
 
