@@ -197,39 +197,20 @@ export function codeForBodyError(error: unknown): LlmErrorCode {
 }
 
 /**
- * A 2xx JSON body that is really a failure: compatible gateways answer 200
- * with OpenAI's `{ error }` or Anthropic's `{ type: 'error', error }`. Returns
- * the error to throw, or null for an ordinary body. Callers check this before
- * treating a body without content as an empty reply. The provider's message is
- * kept whole: its diagnosis is often at the end.
+ * A 200 JSON payload (a whole body, or one stream frame) that reports a
+ * failure: Anthropic's `{ type: 'error', error }`, an `error` field on its own
+ * (OpenAI's shape, which compatible gateways also send), or a 4xx/5xx status
+ * in the payload's top-level `code`, even beside `error: null`. A null `error`
+ * alone is not a failure: some gateways put it on every reply. The error
+ * object is classified when there is one; otherwise (a string, or nothing) the
+ * payload's own top-level `type` / `code` are read instead (`{ code: 503 }`).
+ * The provider's message is kept whole: its diagnosis is often at the end.
+ * `flagged` marks a payload the transport already named an error (an SSE
+ * `event: error`). Returns the error to throw, or null for an ordinary one.
  */
-export function errorInBody(json: unknown): LlmError | null {
-  if (json === null || typeof json !== 'object') return null;
-  const { type, error } = json as { type?: unknown; error?: unknown };
-  if ((error === undefined || error === null) && type !== 'error') return null;
-  const detail =
-    typeof error === 'string'
-      ? error
-      : typeof (error as { message?: unknown } | null)?.message === 'string'
-        ? (error as { message: string }).message
-        : '';
-  return new LlmError(codeForBodyError(error), detail || 'Provider reported an error');
-}
-
-/**
- * A frame inside a 200 SSE stream that reports a failure, for either protocol:
- * an `event: error` frame, Anthropic's `{ type: 'error', error }`, an `error`
- * field on its own (compatible gateways send that, then close), or a 4xx/5xx
- * status in the frame's top-level `code`, even beside `error: null`. A null
- * `error` alone is not a failure: some gateways put it on every delta. The
- * error object is classified the way a 200 body's is; when there is none (a
- * string, or nothing), the frame's own top-level `type` / `code` are read
- * instead (`event: error` + `{ code: 503 }`). The message is kept whole, as a
- * 200 body's is. Returns the error to throw, or null for an ordinary frame.
- */
-export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
-  const frame = json !== null && typeof json === 'object' ? json : {};
-  const { type, error, message, code } = frame as {
+function errorInPayload(json: unknown, flagged: boolean, fallback: string): LlmError | null {
+  const payload = json !== null && typeof json === 'object' ? json : {};
+  const { type, error, message, code } = payload as {
     type?: unknown;
     error?: unknown;
     message?: unknown;
@@ -237,7 +218,7 @@ export function errorInStreamFrame(event: string | undefined, json: unknown): Ll
   };
   const hasError = error !== undefined && error !== null;
   const hasStatus = statusInCode(code) !== null;
-  if (event !== 'error' && type !== 'error' && !hasError && !hasStatus) return null;
+  if (!flagged && type !== 'error' && !hasError && !hasStatus) return null;
   const detail =
     typeof error === 'string'
       ? error
@@ -246,8 +227,28 @@ export function errorInStreamFrame(event: string | undefined, json: unknown): Ll
         : typeof message === 'string'
           ? message
           : '';
-  const source = hasError && typeof error === 'object' ? error : frame;
-  return new LlmError(codeForBodyError(source), detail || 'Provider reported a stream error');
+  const source = hasError && typeof error === 'object' ? error : payload;
+  return new LlmError(codeForBodyError(source), detail || fallback);
+}
+
+/**
+ * A 2xx JSON body that is really a failure (see `errorInPayload` for the
+ * shapes). Returns the error to throw, or null for an ordinary body. Callers
+ * check this before treating a body without content as an empty reply.
+ */
+export function errorInBody(json: unknown): LlmError | null {
+  return errorInPayload(json, false, 'Provider reported an error');
+}
+
+/**
+ * A frame inside a 200 SSE stream that reports a failure, for either protocol:
+ * an `event: error` frame (even one that isn't JSON), or a payload the way a
+ * 200 body is read (see `errorInPayload`; a gateway may send only the `error`
+ * field, then close). Returns the error to throw, or null for an ordinary
+ * frame.
+ */
+export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
+  return errorInPayload(json, event === 'error', 'Provider reported a stream error');
 }
 
 /**

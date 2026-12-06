@@ -214,6 +214,36 @@ describe('createClient retry', () => {
       { error: { code: { toString: null }, message: 'odd' } },
     ],
     ['openai', 'code " 503"', 'bad_response', 1, { error: { code: ' 503', message: 'busy' } }],
+    // A null `error` beside a 4xx/5xx top-level status: the status marks the
+    // failure and decides its kind, as it does in a stream frame.
+    [
+      'anthropic',
+      'a top-level status 503 beside a null error',
+      'server',
+      3,
+      { error: null, code: 503, message: 'fixture unavailable' },
+    ],
+    [
+      'openai',
+      'a top-level status 503 beside a null error',
+      'server',
+      3,
+      { error: null, code: 503, message: 'fixture unavailable' },
+    ],
+    [
+      'anthropic',
+      'a top-level status 401 beside a null error',
+      'auth',
+      1,
+      { error: null, code: 401, message: 'no auth' },
+    ],
+    [
+      'openai',
+      'a top-level status 401 beside a null error',
+      'auth',
+      1,
+      { error: null, code: 401, message: 'no auth' },
+    ],
   ] as const)('a %s 200 carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, body) => {
     const fetchImpl = recordingFetch(() => jsonResponse(body));
     const sleeps: number[] = [];
@@ -537,6 +567,8 @@ describe('createClient retry', () => {
   it.each([
     ['openai', { error: { message: longDetail } }],
     ['anthropic', { type: 'error', error: { type: 'invalid_request_error', message: longDetail } }],
+    ['openai', { error: null, code: 400, message: longDetail }],
+    ['anthropic', { error: null, code: 400, message: longDetail }],
   ] as const)('a %s 200 error body keeps its whole message', async (protocol, body) => {
     const fetchImpl = recordingFetch(() => jsonResponse(body));
     const client = createClient(protocol === 'openai' ? openai : anthropic, {
@@ -544,6 +576,22 @@ describe('createClient retry', () => {
       sleep: noSleep,
     });
     await expect(client.complete(req)).rejects.toMatchObject({ message: longDetail });
+  });
+
+  // A null `error` without a 4xx/5xx top-level status is an ordinary reply.
+  it.each([
+    ['openai', { choices: [{ message: { content: 'hi there' } }], error: null }],
+    ['openai', { choices: [{ message: { content: 'hi there' } }], error: null, code: 200 }],
+    ['anthropic', { content: [{ type: 'text', text: 'hi there' }], error: null }],
+    ['anthropic', { content: [{ type: 'text', text: 'hi there' }], error: null, code: 0 }],
+  ] as const)('a %s 200 body with a null error succeeds', async (protocol, body) => {
+    const fetchImpl = recordingFetch(() => jsonResponse(body));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    await expect(client.complete(req)).resolves.toMatchObject({ text: 'hi there' });
+    expect(fetchImpl.calls).toHaveLength(1);
   });
 
   // Some gateways put `error: null` on every frame: that is not a failure.
