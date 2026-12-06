@@ -471,6 +471,9 @@ test('overlapping <track> cues: seeking back to where only the first shows keeps
     const original = page.locator('.llmt-video .llmt-video__original');
     const translation = page.locator('.llmt-video .llmt-video__translation');
 
+    // The overlay is up only once the session listens for cue changes; a
+    // jump before that (the setting still being saved) would be missed.
+    await expect(page.locator('.llmt-video')).toBeAttached();
     await seekTo(page, 1);
     await expect(translation).toHaveText('[[MT]] The first line stays up for a while.');
     // Both show at 4 s, each with its translation.
