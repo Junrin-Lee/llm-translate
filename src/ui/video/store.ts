@@ -339,7 +339,8 @@ export async function watch(): Promise<void> {
   // so a media element loading a new source (capture phase: media events do
   // not bubble) is the reliable signal; YouTube also announces its own.
   const onMediaLoad = (event: Event) => {
-    const media = event.target instanceof HTMLVideoElement ? event.target : null;
+    // Only media elements fire these; which one is all that matters here.
+    const media = event.target as HTMLVideoElement | null;
     if (media && event.type === 'emptied') {
       resetting.add(media);
       if (adapter?.video === media) void holdFor(media);
