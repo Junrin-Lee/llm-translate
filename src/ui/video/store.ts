@@ -277,6 +277,9 @@ async function probe(): Promise<void> {
     if (leftBehind) navigated();
     return;
   }
+  // A session took over while detect() ran (a shortcut started it): it has
+  // checked the track itself, and the toggle it put up stays.
+  if (adapter) return;
   const available = !!found && !!info && !sameLanguage(info.lang, targetLang());
   candidate = available && found ? { href, adapter: found } : null;
   setState({ available, rect: candidate ? rectOf(candidate.adapter.video) : null });
@@ -441,8 +444,9 @@ export async function start(): Promise<void> {
   adapter = found;
   probedHref = href;
   // This start has checked the track itself, so the toggle belongs here even
-  // when no probe has answered for this URL (started by shortcut meanwhile).
-  setState({ available: true });
+  // when no probe has answered for this URL (started by shortcut meanwhile),
+  // and on this player: the rect of another page's would leave it unplaced.
+  setState({ available: true, rect: rectOf(found.video) });
 
   const video = adapter.video;
   adapter.suppressNative?.(true);

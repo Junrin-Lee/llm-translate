@@ -563,6 +563,53 @@ describe('video store start()', () => {
   });
 });
 
+describe('video store toggle', () => {
+  it('keeps the toggle of a running session when a passive probe of the same URL says no track', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    let detectedPassive: (info: TrackInfo | null) => void = () => {};
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = {
+      ...fake.adapter,
+      detect: () =>
+        new Promise<TrackInfo | null>((r) => {
+          detectedPassive = r;
+        }),
+    };
+    const watching = store.watch();
+    await flush();
+    fx.adapter = fake.adapter;
+    const starting = store.start();
+    await fake.loading;
+    fake.resolve([CUE]);
+    await starting;
+    expect(store.getState().available).toBe(true);
+    expect(store.getState().rect).not.toBeNull();
+
+    detectedPassive(null);
+    await watching;
+    expect(store.getState().status).toBe('active');
+    expect(store.getState().available).toBe(true);
+    expect(store.getState().rect).not.toBeNull();
+    store.stop();
+  });
+
+  it('shows a usable toggle while a shortcut start loads the track', async () => {
+    fx.settings = settingsWith('zh-CN');
+    const store = await loadStore();
+    const fake = fakeAdapter({ lang: 'en', complete: true });
+    fx.adapter = fake.adapter;
+    const starting = store.start();
+    await fake.loading;
+    expect(store.getState().status).toBe('detecting');
+    expect(store.getState().available).toBe(true);
+    expect(store.getState().rect).not.toBeNull();
+    fake.resolve([CUE]);
+    await starting;
+    store.stop();
+  });
+});
+
 describe('video store live path', () => {
   it('reuses a translation it already has when a cue shows again after a seek back', async () => {
     fx.settings = settingsWith('zh-CN');
