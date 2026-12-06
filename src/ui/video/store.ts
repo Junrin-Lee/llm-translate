@@ -119,6 +119,38 @@ let session = 0;
 let navigation = 0;
 /** Aborted when the session ends, so an adapter drops work still pending for it. */
 let sessionAbort: AbortController | null = null;
+/**
+ * Videos the page has reset (`emptied`) and not yet loaded again (`canplay` /
+ * `playing`). bilibili resets the same <video> the moment another part is
+ * clicked, and pushes the new URL only after the new media's metadata is in
+ * (docs/issues/0010): until then the URL still names the old part.
+ */
+const resetting = new WeakSet<HTMLVideoElement>();
+/**
+ * Set while the session's video is reset under it. Requests wait on it, and a
+ * start() waits before reading the track: whatever the media turns out to be
+ * once it can play again (another part, or the same one reloaded) is decided
+ * then, by the navigation check, against the URL of that moment.
+ */
+let hold: { video: HTMLVideoElement; settled: Promise<void>; release: () => void } | null = null;
+
+function holdFor(video: HTMLVideoElement): Promise<void> {
+  if (hold?.video !== video) {
+    hold?.release();
+    let release: () => void = () => {};
+    const settled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hold = { video, settled, release };
+  }
+  return hold.settled;
+}
+
+function releaseHold(): void {
+  const held = hold;
+  hold = null;
+  held?.release();
+}
 
 const keyOf = (cue: SubtitleCue) => `${cue.start}:${cue.text}`;
 const targetLang = () => settings?.general.targetLang ?? 'zh-CN';
@@ -144,6 +176,18 @@ export function getState(): VideoState {
 const running = () => state.status !== 'idle' && state.status !== 'unavailable';
 
 const translate: TranslateCuesFn = async (items, context, signal) => {
+  // The player is swapping the media under the session: its cues may belong
+  // to the part being left. Wait until the media can play again.
+  while (hold) await hold.settled;
+  signal.throwIfAborted();
+  // Every request belongs to the URL its session started on. One moved on
+  // without a signal yet (the site navigates from its own scripts): that is
+  // the navigation, and nothing goes out for the page left behind.
+  if (location.href !== sessionHref) {
+    stop();
+    navigated();
+    throw new DOMException('The page moved to another video', 'AbortError');
+  }
   const event = await runRpc(
     {
       kind: 'translate-video',
@@ -178,9 +222,12 @@ function refresh(): void {
   // Players build their caption layer late; hiding is idempotent, so ask again.
   adapter.suppressNative?.(true);
   const time = video.currentTime;
-  const active = windowTranslator
-    ? cues.filter((c) => c.start <= time && time < c.end)
-    : liveShown.filter((c) => c.start <= time && time < c.end);
+  // While the media is swapped, its playhead says nothing about these cues.
+  const active = hold
+    ? []
+    : windowTranslator
+      ? cues.filter((c) => c.start <= time && time < c.end)
+      : liveShown.filter((c) => c.start <= time && time < c.end);
   setState({
     rect: rectOf(video),
     shown: active.map((cue) => ({ cue, translation: translations.get(keyOf(cue)) })),
@@ -220,9 +267,13 @@ async function probe(): Promise<void> {
   // The answer is about the old page and is dropped. Navigation cleanup is
   // due only for what still belongs to the old URL: a session started there,
   // or, with none running, a toggle no probe has confirmed for the new URL.
-  // A session already started on the new URL is left alone.
+  // A session is measured against the URL of now, not the one this probe
+  // looked at: one started on the new URL is left alone, one started on any
+  // other (a part already left too) is not.
   if (location.href !== href) {
-    const leftBehind = running() ? sessionHref === href : candidate?.href !== location.href;
+    const leftBehind = running()
+      ? sessionHref !== '' && sessionHref !== location.href
+      : candidate?.href !== location.href;
     if (leftBehind) navigated();
     return;
   }
@@ -284,9 +335,20 @@ export async function watch(): Promise<void> {
   // Sites navigate from their own scripts and keep the same <video> element,
   // so a media element loading a new source (capture phase: media events do
   // not bubble) is the reliable signal; YouTube also announces its own.
-  const onMediaLoad = () => {
+  const onMediaLoad = (event: Event) => {
+    const media = event.target instanceof HTMLVideoElement ? event.target : null;
+    if (media && event.type === 'emptied') {
+      resetting.add(media);
+      if (adapter?.video === media) void holdFor(media);
+    }
     if (location.href !== probedHref) onNavigate();
     else scheduleProbe();
+    // Playable again: the navigation check above has had its say first, so
+    // what the hold released is the same URL's media.
+    if (media && (event.type === 'canplay' || event.type === 'playing')) {
+      resetting.delete(media);
+      if (hold?.video === media) releaseHold();
+    }
   };
   for (const type of ['loadedmetadata', 'emptied', 'canplay', 'play', 'playing']) {
     document.addEventListener(type, onMediaLoad, true);
@@ -412,6 +474,14 @@ export async function start(): Promise<void> {
     windowTranslator.tick(video.currentTime);
   };
 
+  // Started while the player swaps the media (a part was just clicked, and
+  // its URL is not out yet): read no track until it can play again, by when
+  // the navigation check has told the new part from a reload of this one.
+  if (resetting.has(video)) {
+    await holdFor(video);
+    if (!live() || moved()) return;
+  }
+
   let whole: SubtitleCue[] = [];
   if (info.complete) {
     try {
@@ -460,7 +530,7 @@ export async function start(): Promise<void> {
       let attempt = 0;
       let retrying = false;
       const retryWholeTrack = async () => {
-        if (retrying || attempt >= ladder.length) return;
+        if (retrying || hold || attempt >= ladder.length) return;
         if (Date.now() - failedAt < ladder[attempt]) return;
         retrying = true;
         attempt += 1;
@@ -504,6 +574,8 @@ function cleanup(): void {
   // would switch them on again afterwards.
   sessionAbort?.abort();
   sessionAbort = null;
+  // What waited on the media wakes to find its session gone.
+  releaseHold();
   adapter?.suppressNative?.(false);
   adapter = null;
   sessionHref = '';

@@ -401,6 +401,165 @@ describe('video store start()', () => {
       expect(store.getState().status).toBe('idle');
       store.stop();
     });
+
+    // bilibili's player, when another part is clicked, resets the same <video>
+    // (abort, emptied, timeupdate at 0) and only pushes the new URL ~370 ms
+    // later, after loadedmetadata; canplay comes after that (docs/issues/0010).
+    const EPISODE_1: SubtitleCue[] = [
+      { start: 0, end: 5, text: 'episode 1 first cue' },
+      { start: 200, end: 205, text: 'episode 1 later cue' },
+    ];
+    const media = (video: HTMLVideoElement, type: string, time?: number) => {
+      if (time !== undefined) video.currentTime = time;
+      video.dispatchEvent(new Event(type));
+    };
+
+    it('asks for nothing from the old episode while the player resets the video before the URL changes', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episode1 = fakeAdapter({ lang: 'en', complete: true });
+      const video = episode1.adapter.video;
+      document.body.appendChild(video);
+      fx.adapter = episode1.adapter;
+      await store.watch();
+      video.currentTime = 100;
+      const starting = store.start();
+      await episode1.loading;
+      episode1.resolve(EPISODE_1);
+      await starting;
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode 1 later cue']]);
+
+      // The click: the URL has not moved yet.
+      media(video, 'abort');
+      media(video, 'emptied', 0);
+      media(video, 'timeupdate', 0);
+      await flush();
+      media(video, 'loadedmetadata');
+      await flush();
+      moveTo('?p=2');
+      fx.adapter = null;
+      media(video, 'canplay');
+      media(video, 'playing');
+      media(video, 'timeupdate', 0.2);
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode 1 later cue']]);
+      expect(store.getState().status).toBe('idle');
+      store.stop();
+      video.remove();
+    });
+
+    it('keeps translating once the reset video plays again on the same URL', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episode1 = fakeAdapter({ lang: 'en', complete: true });
+      const video = episode1.adapter.video;
+      document.body.appendChild(video);
+      fx.adapter = episode1.adapter;
+      await store.watch();
+      video.currentTime = 100;
+      const starting = store.start();
+      await episode1.loading;
+      episode1.resolve(EPISODE_1);
+      await starting;
+      await flush();
+
+      // A reload of the same media (quality switch, an ad): no navigation.
+      media(video, 'emptied', 0);
+      media(video, 'timeupdate', 0);
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode 1 later cue']]);
+      media(video, 'canplay');
+      media(video, 'timeupdate', 0.2);
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([
+        ['episode 1 later cue'],
+        ['episode 1 first cue'],
+      ]);
+      expect(store.getState().status).toBe('active');
+      store.stop();
+      video.remove();
+    });
+
+    it('does not load the old episode when started while the player resets the video', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      const episode1 = fakeAdapter({ lang: 'en', complete: true });
+      const video = episode1.adapter.video;
+      document.body.appendChild(video);
+      let loads1 = 0;
+      fx.adapter = {
+        ...episode1.adapter,
+        loadTrack: (s) => {
+          loads1 += 1;
+          return episode1.adapter.loadTrack(s);
+        },
+      };
+      await store.watch();
+      expect(store.getState().available).toBe(true);
+
+      // The click resets the video, then the shortcut asks to start.
+      media(video, 'emptied', 0);
+      const starting = store.start();
+      await flush();
+      expect(loads1).toBe(0);
+      moveTo('?p=2');
+      const episode2 = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = { ...episode2.adapter, video };
+      media(video, 'loadedmetadata');
+      media(video, 'canplay');
+      await starting;
+      await flush();
+      expect(loads1).toBe(0);
+      expect(fx.rpc).toEqual([]);
+      store.stop();
+      video.remove();
+    });
+
+    it('stops the session of the previous URL when the probe of an older one returns on a third', async () => {
+      fx.settings = settingsWith('zh-CN');
+      const store = await loadStore();
+      moveTo('?p=1');
+      let detected1: (info: TrackInfo | null) => void = () => {};
+      const episode1 = fakeAdapter({ lang: 'en', complete: true });
+      const video = episode1.adapter.video;
+      fx.adapter = {
+        ...episode1.adapter,
+        detect: () =>
+          new Promise<TrackInfo | null>((r) => {
+            detected1 = r;
+          }),
+      };
+      const watching = store.watch();
+      await flush();
+      moveTo('?p=2');
+      const episode2 = fakeAdapter({ lang: 'en', complete: true });
+      fx.adapter = { ...episode2.adapter, video };
+      const enabling = store.setEnabled(true);
+      await episode2.loading;
+      episode2.resolve([
+        { start: 0, end: 5, text: 'episode 2 initial cue' },
+        { start: 200, end: 205, text: 'episode 2 later cue' },
+      ]);
+      await enabling;
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode 2 initial cue']]);
+
+      moveTo('?p=3'); // no media event yet
+      fx.adapter = null;
+      detected1(null);
+      await watching;
+      await flush();
+      media(video, 'timeupdate', 200);
+      await flush();
+      expect(fx.rpc.map((r) => r.texts)).toEqual([['episode 2 initial cue']]);
+      expect(store.getState().status).toBe('idle');
+      store.stop();
+      fx.onSettings?.(settingsWith('zh-CN'));
+    });
   });
 });
 
