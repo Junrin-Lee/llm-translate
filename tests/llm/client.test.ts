@@ -783,6 +783,49 @@ describe('createClient.stream over a plain JSON body near the record limit', () 
   });
 });
 
+// Recording the body must not read ahead of the SSE parser: after the end
+// frame, a connection kept open with keep-alives is read no further than the
+// parser itself reads, so the idle watchdog has nothing left to cancel.
+describe('createClient.stream reads the body only on demand', () => {
+  const frames = {
+    openai: 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n',
+    anthropic:
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\ndata: {"type":"message_stop"}\n\n',
+  } as const;
+
+  it.each([
+    'openai',
+    'anthropic',
+  ] as const)('a %s stream left open after its end frame is read twice', async (protocol) => {
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    let cancels = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls += 1;
+          if (pulls === 1) controller.enqueue(encoder.encode(frames[protocol]));
+          else if (pulls === 2) controller.enqueue(encoder.encode(': keep-alive\n\n'));
+          // Later reads wait: the connection stays open.
+        },
+        cancel() {
+          cancels += 1;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const fetchImpl = recordingFetch(() => new Response(body));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+      idleMs: 30,
+    });
+    await expect(client.stream(req, () => {})).resolves.toEqual({ text: 'hi' });
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    expect({ pulls, cancels }).toEqual({ pulls: 2, cancels: 0 });
+  });
+});
+
 describe('createClient.listModels', () => {
   it('returns model ids on success', async () => {
     const fetchImpl = recordingFetch(() => jsonResponse({ data: [{ id: 'gpt-4o' }] }));

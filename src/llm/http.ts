@@ -261,6 +261,8 @@ export const STREAM_BODY_RECORD_LIMIT = 64 * 1024;
  * kept: once the body grows past that, the copy is dropped and the body is
  * marked incomplete. `text()` decodes the copy only for a body read to its
  * end within the limit, and is null otherwise (too long, not ended, failed).
+ * The source is read only when the consumer reads (no queue of its own), so
+ * recording never reads ahead of the SSE parser.
  */
 export function recordStreamText(source: ReadableStream<Uint8Array>): {
   body: ReadableStream<Uint8Array>;
@@ -272,35 +274,38 @@ export function recordStreamText(source: ReadableStream<Uint8Array>): {
   let size = 0;
   let overflowed = false;
   let ended = false;
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const result = await reader.read();
-        if (result.done) {
-          ended = true;
-          controller.close();
-          return;
-        }
-        if (!overflowed) {
-          if (size + result.value.byteLength > STREAM_BODY_RECORD_LIMIT) {
-            overflowed = true;
-            kept = [];
-            size = 0;
-          } else {
-            // A copy, so a small view does not hold on to a large buffer.
-            kept.push(result.value.slice());
-            size += result.value.byteLength;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const result = await reader.read();
+          if (result.done) {
+            ended = true;
+            controller.close();
+            return;
           }
+          if (!overflowed) {
+            if (size + result.value.byteLength > STREAM_BODY_RECORD_LIMIT) {
+              overflowed = true;
+              kept = [];
+              size = 0;
+            } else {
+              // A copy, so a small view does not hold on to a large buffer.
+              kept.push(result.value.slice());
+              size += result.value.byteLength;
+            }
+          }
+          controller.enqueue(result.value);
+        } catch (error) {
+          controller.error(error);
         }
-        controller.enqueue(result.value);
-      } catch (error) {
-        controller.error(error);
-      }
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
     },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
+    { highWaterMark: 0 },
+  );
   const text = (): string | null => {
     if (!ended || overflowed) return null;
     const whole = new Uint8Array(size);
