@@ -403,8 +403,8 @@ describe('video store start()', () => {
     });
 
     // bilibili's player, when another part is clicked, resets the same <video>
-    // (abort, emptied, timeupdate at 0) and only pushes the new URL ~370 ms
-    // later, after loadedmetadata; canplay comes after that (docs/issues/0010).
+    // (abort, emptied, timeupdate at 0) and only pushes the new URL after
+    // loadedmetadata; canplay comes after that (docs/issues/0010).
     const EPISODE_1: SubtitleCue[] = [
       { start: 0, end: 5, text: 'episode 1 first cue' },
       { start: 200, end: 205, text: 'episode 1 later cue' },

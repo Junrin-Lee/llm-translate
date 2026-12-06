@@ -7,7 +7,7 @@
 
 ## Symptom
 
-On a multi-part bilibili video with translation on, clicking another part sent a translation request for the part being left, in the same millisecond as the click and before any request for the new part. When the shortcut was pressed right after the click, the extension also fetched the old part's subtitle file. Later requests were all for the new part. In the same flow the floating toggle disappeared for a moment and came back on the new part.
+On a multi-part bilibili video with translation on, clicking another part sent translation requests for the part being left, after the click and before the URL changed, ahead of any request for the new part. When the shortcut was pressed right after the click, the extension also fetched the old part's subtitle file. Later requests were all for the new part. In the same flow the floating toggle disappeared for a moment and came back on the new part.
 
 ## Root cause
 
