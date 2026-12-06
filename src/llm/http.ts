@@ -251,6 +251,61 @@ export function errorInStreamFrame(event: string | undefined, json: unknown): Ll
   return errorInPayload(json, event === 'error', 'Provider reported a stream error');
 }
 
+/** An error body is short: past this, a streamed body is no longer recorded. */
+const STREAM_BODY_RECORD_LIMIT = 64 * 1024;
+
+/**
+ * Passes a streaming body through unchanged while keeping its text, so a
+ * stream that ends without content can be checked for a plain JSON body
+ * (see `errorInStreamBody`). Recording stops past a size an error body never
+ * reaches; the text kept is then incomplete and parses as nothing.
+ */
+export function recordStreamText(source: ReadableStream<Uint8Array>): {
+  body: ReadableStream<Uint8Array>;
+  text: () => string;
+} {
+  const reader = source.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const result = await reader.read();
+        if (result.done) {
+          controller.close();
+          return;
+        }
+        if (text.length <= STREAM_BODY_RECORD_LIMIT) {
+          text += decoder.decode(result.value, { stream: true });
+        }
+        controller.enqueue(result.value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return { body, text: () => text };
+}
+
+/**
+ * A gateway may answer a streaming request with a plain 200 JSON body instead
+ * of SSE. Given the whole text of a stream that produced no content, returns
+ * the error such a body reports (read like any 200 body, see `errorInBody`),
+ * or null when the text is not JSON or the JSON reports no error.
+ */
+export function errorInStreamBody(text: string): LlmError | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return errorInBody(json);
+}
+
 /**
  * Verdict for a connection probe's 2xx response. The probe asks for a single
  * token, so the reply's content is not a signal: reasoning models spend that

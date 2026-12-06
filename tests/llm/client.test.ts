@@ -594,6 +594,52 @@ describe('createClient retry', () => {
     expect(fetchImpl.calls).toHaveLength(1);
   });
 
+  // A gateway may answer a streaming request with a plain 200 JSON body
+  // instead of SSE. An error in it is read the way a 200 body's is, with the
+  // same retries; any other JSON body still ends as a stream without content.
+  const overloaded = { error: null, code: 503, message: 'upstream overloaded' };
+  const noAuth = { error: null, code: 401, message: 'no auth' };
+  const noContent = 'The stream ended without any content';
+  it.each([
+    ['openai', 'a top-level 503', 'server', 3, 'upstream overloaded', overloaded],
+    ['anthropic', 'a top-level 503', 'server', 3, 'upstream overloaded', overloaded],
+    ['openai', 'a top-level 401', 'auth', 1, 'no auth', noAuth],
+    ['anthropic', 'a top-level 401', 'auth', 1, 'no auth', noAuth],
+    [
+      'openai',
+      'no error',
+      'bad_response',
+      1,
+      noContent,
+      { choices: [{ message: { content: 'hi' } }] },
+    ],
+    [
+      'anthropic',
+      'no error',
+      'bad_response',
+      1,
+      noContent,
+      { content: [{ type: 'text', text: 'hi' }] },
+    ],
+  ] as const)('a %s stream answered by a JSON body with %s fails as %s after %i call(s)', async (protocol, _label, code, calls, message, body) => {
+    const fetchImpl = recordingFetch(() => jsonResponse(body));
+    const sleeps: number[] = [];
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    const deltas: string[] = [];
+    await expect(client.stream(req, (d) => deltas.push(d))).rejects.toMatchObject({
+      code,
+      message,
+    });
+    expect(deltas).toEqual([]);
+    expect(fetchImpl.calls).toHaveLength(calls);
+    expect(sleeps).toEqual(calls === 3 ? [500, 1000] : []);
+  });
+
   // Some gateways put `error: null` on every frame: that is not a failure.
   it.each([
     [

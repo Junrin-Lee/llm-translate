@@ -6,9 +6,11 @@ import {
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
   errorInBody,
+  errorInStreamBody,
   errorInStreamFrame,
   fetchWithTimeout,
   opencodeSessionHeader,
+  recordStreamText,
   STREAM_IDLE_TIMEOUT_MS,
   textWithTimeout,
   withIdleTimeout,
@@ -121,7 +123,8 @@ export function createOpenAiClient(
     if (!res.body) throw new LlmError('bad_response', 'Streaming response had no body');
 
     let text = '';
-    for await (const ev of parseSse(withIdleTimeout(res.body, idleMs))) {
+    const raw = recordStreamText(withIdleTimeout(res.body, idleMs));
+    for await (const ev of parseSse(raw.body)) {
       if (ev.data === '[DONE]') break;
       let json: unknown;
       try {
@@ -142,9 +145,15 @@ export function createOpenAiClient(
         onDelta(delta);
       }
     }
-    // A stream that closes without producing anything is a failure for a
-    // translator, not an empty success (silent-close gateways end up here).
-    if (text === '') throw new LlmError('bad_response', 'The stream ended without any content');
+    if (text === '') {
+      // A plain JSON body instead of SSE: an error in it says why there was
+      // no content, and is retried the way the same error in a 200 body is.
+      const failure = errorInStreamBody(raw.text());
+      if (failure) throw failure;
+      // A stream that closes without producing anything is a failure for a
+      // translator, not an empty success (silent-close gateways end up here).
+      throw new LlmError('bad_response', 'The stream ended without any content');
+    }
     return { text };
   }
 
