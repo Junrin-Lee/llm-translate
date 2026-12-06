@@ -1,6 +1,6 @@
-# 0008 — Index-Translate 预设在扩展里调用时所有请求都返回 HTTP 412
+# 0011 — Index-Translate 预设在扩展里调用时所有请求都返回 HTTP 412
 
-[English](./0008-index-translate-412-from-extension.md) · **简体中文**
+[English](./0011-index-translate-412-from-extension.md) · **简体中文**
 
 - **报告时间:** 2026-10-28,维护者添加 Index-Translate 预设后点「测试模型」
 - **状态:** 已修复

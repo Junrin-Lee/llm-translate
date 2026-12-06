@@ -9,7 +9,7 @@
 ## Consequences
 
 - 功能是第五个可路由的 `TranslateFeature`,名为 `video`,在 `ProfileDefaults` 里有自己的覆盖项并回落到 `global`,`PromptOverrides` 加一项 `videoBatch`。形态和 ADR-0006 的 `image` 一致,所以设置页只多一行,不多一个面板。
-- Index-Translate 是**预设,不是协议**。(2026-10-28 补充:该网关对 `Origin` 为扩展协议的请求返回 412,因此用一条 `declarativeNetRequestWithHostAccess` 规则只对这个主机去掉该请求头;见 `rules/index-translate.json` 与 docs/issues/0008。)Provider 表单多一个"Index-Translate (bilibili)"条目;点击它才会添加这个 Provider(协议类型和 Base URL 已填好)和对应模型,如果此前还没有任何模型,该模型会成为全局默认。用户不点就什么都不添加,默认不启用任何东西,也不内置 key。预设旁标注为第三方免费服务、无 SLA,隐私政策加一句:选它意味着文本会发给 bilibili。另一个选项 —— 安装后就自带这个 provider —— 会悄悄打破"我们只和用户自己配置的端点通信"这条隐私承诺。
+- Index-Translate 是**预设,不是协议**。(2026-10-28 补充:该网关对 `Origin` 为扩展协议的请求返回 412,因此用一条 `declarativeNetRequestWithHostAccess` 规则只对这个主机去掉该请求头;见 `rules/index-translate.json` 与 docs/issues/0011。)Provider 表单多一个"Index-Translate (bilibili)"条目;点击它才会添加这个 Provider(协议类型和 Base URL 已填好)和对应模型,如果此前还没有任何模型,该模型会成为全局默认。用户不点就什么都不添加,默认不启用任何东西,也不内置 key。预设旁标注为第三方免费服务、无 SLA,隐私政策加一句:选它意味着文本会发给 bilibili。另一个选项 —— 安装后就自带这个 provider —— 会悄悄打破"我们只和用户自己配置的端点通信"这条隐私承诺。
 - 三个站点适配器在同一个版本里一起交付:通用 `<track>`、YouTube、bilibili。每个适配器回答同样三个问题 —— 有没有字幕轨、它是什么语言、要么把整条轨道给我,要么让我观察逐条出现的字幕 —— 统一在一个接口后面,所以编排器和叠加层对任何站点一无所知。"通用"适配器同时也是 e2e fixture;YouTube 和 bilibili 的真实页面只做手工冒烟,因为它们的 DOM 不归我们管,不该在测试里钉死。**2026-12-04 修订:**这两个适配器的逻辑(首读当前字幕、等文本稳定、隐藏与恢复原生字幕)可以用模拟 DOM 写单测。站点选择器集中定义为适配器里的常量,与读字幕的逻辑分开,站点改版时只改一处;bilibili 的单测直接从这些常量构造模拟 DOM。模拟 DOM 只证明逻辑正确,不证明选择器还对得上真实播放器,这一点仍以手工冒烟为准。
 - 入口是浮在播放器上的一个开关,只在适配器报告字幕轨语言与目标语言不同时才显示,**默认关**,按域名记住。每个带字幕的视频都自动翻译,会花掉用户没打算花的 token;复用全文翻译的入口,则会在用户只想要字幕时把整页翻掉。
 - 显示方式是独立设置 `general.videoMode`(双语把译文放在原字幕下方,仅译文隐藏原字幕),可在设置页切换,也可通过播放器开关旁的按钮切换。**2026-10-27 修订:**第一版复用了 `general.pageMode`,维护者首次使用就否决了:唯一能改它的地方是全文翻译的工具条,而且看视频和读网页本来就是两种阅读方式。

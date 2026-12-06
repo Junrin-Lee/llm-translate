@@ -1,6 +1,6 @@
-# 0008 — The Index-Translate preset fails every request with HTTP 412 when called from the extension
+# 0011 — The Index-Translate preset fails every request with HTTP 412 when called from the extension
 
-**English** · [简体中文](./0008-index-translate-412-from-extension.zh-CN.md)
+**English** · [简体中文](./0011-index-translate-412-from-extension.zh-CN.md)
 
 - **Reported:** 2026-10-28, by the maintainer after adding the Index-Translate preset and pressing "Test model"
 - **Status:** Fixed
