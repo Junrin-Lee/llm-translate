@@ -409,6 +409,21 @@ describe('createClient retry', () => {
       1,
       'event: error\ndata: {"error":"no auth","code":401}\n\n',
     ],
+    // No event name and a null `error`: the top-level status alone marks it.
+    [
+      'anthropic',
+      'a top-level status 503 beside a null error',
+      'server',
+      3,
+      'data: {"error":null,"code":503,"message":"fixture unavailable"}\n\n',
+    ],
+    [
+      'openai',
+      'a top-level status 503 beside a null error',
+      'server',
+      3,
+      'data: {"error":null,"code":503,"message":"fixture unavailable"}\n\n',
+    ],
   ] as const)('a %s stream carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, frame) => {
     const fetchImpl = recordingFetch(() => sseResponse([': keepalive\n\n', frame]));
     const sleeps: number[] = [];
@@ -463,6 +478,20 @@ describe('createClient retry', () => {
         'event: error\ndata: {"code":503}\n\n',
       ],
     ],
+    [
+      'anthropic',
+      [
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
+        'data: {"error":null,"code":503,"message":"fixture unavailable"}\n\n',
+      ],
+    ],
+    [
+      'openai',
+      [
+        'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+        'data: {"error":null,"code":503,"message":"fixture unavailable"}\n\n',
+      ],
+    ],
   ] as const)('a %s stream that fails after emitting text is not retried', async (protocol, chunks) => {
     const fetchImpl = recordingFetch(() => sseResponse([...chunks]));
     const client = createClient(protocol === 'openai' ? openai : anthropic, {
@@ -474,6 +503,36 @@ describe('createClient retry', () => {
       code: 'server',
     });
     expect(deltas).toEqual(['hi']);
+    expect(fetchImpl.calls).toHaveLength(1);
+  });
+
+  // Some gateways put `error: null` on every frame: that is not a failure.
+  it.each([
+    [
+      'openai',
+      [
+        'data: {"choices":[{"delta":{"content":"hi"}}],"error":null}\n\n',
+        'data: {"choices":[{"delta":{"content":" there"}}],"error":null}\n\n',
+        'data: [DONE]\n\n',
+      ],
+    ],
+    [
+      'anthropic',
+      [
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"},"error":null}\n\n',
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":" there"},"error":null}\n\n',
+        'data: {"type":"message_stop"}\n\n',
+      ],
+    ],
+  ] as const)('a %s stream whose deltas carry a null error succeeds', async (protocol, chunks) => {
+    const fetchImpl = recordingFetch(() => sseResponse([...chunks]));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    const deltas: string[] = [];
+    await expect(client.stream(req, (d) => deltas.push(d))).resolves.toEqual({ text: 'hi there' });
+    expect(deltas).toEqual(['hi', ' there']);
     expect(fetchImpl.calls).toHaveLength(1);
   });
 });

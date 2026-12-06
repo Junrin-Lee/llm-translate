@@ -220,8 +220,10 @@ export function errorInBody(json: unknown): LlmError | null {
 
 /**
  * A frame inside a 200 SSE stream that reports a failure, for either protocol:
- * an `event: error` frame, Anthropic's `{ type: 'error', error }`, or an
- * `error` field on its own (compatible gateways send that, then close). The
+ * an `event: error` frame, Anthropic's `{ type: 'error', error }`, an `error`
+ * field on its own (compatible gateways send that, then close), or a 4xx/5xx
+ * status in the frame's top-level `code`, even beside `error: null`. A null
+ * `error` alone is not a failure: some gateways put it on every delta. The
  * error object is classified the way a 200 body's is; when there is none (a
  * string, or nothing), the frame's own top-level `type` / `code` are read
  * instead (`event: error` + `{ code: 503 }`). Returns the error to throw, or
@@ -229,9 +231,15 @@ export function errorInBody(json: unknown): LlmError | null {
  */
 export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
   const frame = json !== null && typeof json === 'object' ? json : {};
-  const { type, error, message } = frame as { type?: unknown; error?: unknown; message?: unknown };
+  const { type, error, message, code } = frame as {
+    type?: unknown;
+    error?: unknown;
+    message?: unknown;
+    code?: unknown;
+  };
   const hasError = error !== undefined && error !== null;
-  if (event !== 'error' && type !== 'error' && !hasError) return null;
+  const hasStatus = statusInCode(code) !== null;
+  if (event !== 'error' && type !== 'error' && !hasError && !hasStatus) return null;
   const detail =
     typeof error === 'string'
       ? error
