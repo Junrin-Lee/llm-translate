@@ -376,6 +376,39 @@ describe('createClient retry', () => {
       1,
       'event: error\ndata: {"error":{"code":{"toString":null},"message":"odd"}}\n\n',
     ],
+    // Compatible gateways: the error alone, with no `type: error` or event
+    // name, and a status at the top level of an `event: error` frame. Both
+    // protocols read the same fields, the way a 200 body is read.
+    [
+      'anthropic',
+      'an error field alone',
+      'server',
+      3,
+      'data: {"error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+    ],
+    [
+      'openai',
+      'an error field alone',
+      'server',
+      3,
+      'data: {"error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+    ],
+    ['anthropic', 'a top-level status 503', 'server', 3, 'event: error\ndata: {"code":503}\n\n'],
+    ['openai', 'a top-level status 503', 'server', 3, 'event: error\ndata: {"code":503}\n\n'],
+    [
+      'anthropic',
+      'a top-level status 401 beside a string error',
+      'auth',
+      1,
+      'event: error\ndata: {"error":"no auth","code":401}\n\n',
+    ],
+    [
+      'openai',
+      'a top-level status 401 beside a string error',
+      'auth',
+      1,
+      'event: error\ndata: {"error":"no auth","code":401}\n\n',
+    ],
   ] as const)('a %s stream carrying %s fails as %s after %i call(s)', async (protocol, _label, code, calls, frame) => {
     const fetchImpl = recordingFetch(() => sseResponse([': keepalive\n\n', frame]));
     const sleeps: number[] = [];
@@ -405,6 +438,29 @@ describe('createClient retry', () => {
       [
         'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
         'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+      ],
+    ],
+    // A gateway that sends only the error field, then closes: the partial
+    // text is not a translation.
+    [
+      'anthropic',
+      [
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
+        'data: {"error":{"type":"overloaded_error","message":"Overloaded"}}\n\n',
+      ],
+    ],
+    [
+      'anthropic',
+      [
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
+        'event: error\ndata: {"code":503}\n\n',
+      ],
+    ],
+    [
+      'openai',
+      [
+        'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+        'event: error\ndata: {"code":503}\n\n',
       ],
     ],
   ] as const)('a %s stream that fails after emitting text is not retried', async (protocol, chunks) => {

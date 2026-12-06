@@ -219,6 +219,35 @@ export function errorInBody(json: unknown): LlmError | null {
 }
 
 /**
+ * A frame inside a 200 SSE stream that reports a failure, for either protocol:
+ * an `event: error` frame, Anthropic's `{ type: 'error', error }`, or an
+ * `error` field on its own (compatible gateways send that, then close). The
+ * error object is classified the way a 200 body's is; when there is none (a
+ * string, or nothing), the frame's own top-level `type` / `code` are read
+ * instead (`event: error` + `{ code: 503 }`). Returns the error to throw, or
+ * null for an ordinary frame.
+ */
+export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
+  const frame = json !== null && typeof json === 'object' ? json : {};
+  const { type, error, message } = frame as { type?: unknown; error?: unknown; message?: unknown };
+  const hasError = error !== undefined && error !== null;
+  if (event !== 'error' && type !== 'error' && !hasError) return null;
+  const detail =
+    typeof error === 'string'
+      ? error
+      : typeof (error as { message?: unknown } | null)?.message === 'string'
+        ? (error as { message: string }).message
+        : typeof message === 'string'
+          ? message
+          : '';
+  const source = hasError && typeof error === 'object' ? error : frame;
+  return new LlmError(
+    codeForBodyError(source),
+    detail ? truncate(detail, 300) : 'Provider reported a stream error',
+  );
+}
+
+/**
  * Verdict for a connection probe's 2xx response. The probe asks for a single
  * token, so the reply's content is not a signal: reasoning models spend that
  * token on thinking and return null content. What does count as failure is a

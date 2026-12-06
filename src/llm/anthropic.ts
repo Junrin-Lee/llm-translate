@@ -6,6 +6,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   errorFromResponse,
   errorInBody,
+  errorInStreamFrame,
   fetchWithTimeout,
   opencodeSessionHeader,
   STREAM_IDLE_TIMEOUT_MS,
@@ -111,7 +112,6 @@ export function createAnthropicClient(
       let json: {
         type?: string;
         delta?: { type?: string; text?: unknown };
-        error?: { message?: unknown };
       };
       try {
         json = JSON.parse(ev.data);
@@ -120,15 +120,10 @@ export function createAnthropicClient(
         if (ev.event === 'error') throw new LlmError(codeForBodyError(ev.data), ev.data);
         continue;
       }
-      // Anthropic's documented stream-error shape — surface, don't swallow,
-      // and classify it as an error in a 200 body is (error.type).
-      if (ev.event === 'error' || json.type === 'error') {
-        const message = json.error?.message;
-        throw new LlmError(
-          codeForBodyError(json.error),
-          typeof message === 'string' ? message : 'Provider reported a stream error',
-        );
-      }
+      // Anthropic's documented stream-error shape, and what compatible
+      // gateways send instead — surface, don't swallow, even after text.
+      const failure = errorInStreamFrame(ev.event, json);
+      if (failure) throw failure;
       if (json.type === 'message_stop') break;
       if (json.type === 'content_block_delta' && json.delta?.type === 'text_delta') {
         const chunk = json.delta.text;
