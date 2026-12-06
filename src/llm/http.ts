@@ -241,11 +241,11 @@ export function errorInBody(json: unknown): LlmError | null {
 }
 
 /**
- * A frame inside a 200 SSE stream that reports a failure, for either protocol:
- * an `event: error` frame (even one that isn't JSON), or a payload the way a
- * 200 body is read (see `errorInPayload`; a gateway may send only the `error`
- * field, then close). Returns the error to throw, or null for an ordinary
- * frame.
+ * A parsed JSON frame inside a 200 SSE stream that reports a failure, for
+ * either protocol: its payload is read the way a 200 body is (see
+ * `errorInPayload`; a gateway may send only the `error` field, then close),
+ * and an `event: error` frame counts as a failure whatever its payload says.
+ * Returns the error to throw, or null for an ordinary frame.
  */
 export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
   return errorInPayload(json, event === 'error', 'Provider reported a stream error');
