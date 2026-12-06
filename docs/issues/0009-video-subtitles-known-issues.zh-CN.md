@@ -5,7 +5,7 @@
 - **报告时间:** 2026-12-06
 - **状态:** 三项未修；一项前提不成立，已关闭
 
-以下各项来自 `feat/video-subtitles` 第六轮代码审查（Code Reviewer，item 20）和随后的真机冒烟（Tester，item 21）。每项都有本地复现，真机上都没有出现。下文提到的日志都在审查附件 `subtitle-review-0696156-evidence.tar.gz` 里，复跑方法见附件中的 `reproduce.md`。
+第 1 至 3 项来自 `feat/video-subtitles` 第六轮代码审查（Code Reviewer，item 20）和随后的真机冒烟（Tester，item 21）。这三项都有本地复现，真机上都没有出现，提到的日志都在那轮审查的附件 `subtitle-review-0696156-evidence.tar.gz` 里，复跑方法见附件中的 `reproduce.md`。第 4 项来自本分支第八轮代码审查，有本地复现，没有对真实网关试过。
 
 ## 1. 回拖后，第一条正在显示的字幕之后的一句可能整句漏翻
 
@@ -41,7 +41,7 @@
 
 **触发条件。** 在设置页点“测试连接”，网关返回 HTTP 200，JSON 正文是 `{"error":null,"code":503,"message":"upstream overloaded"}`，页面仍显示连接成功。这一项来自 `feat/video-subtitles` 第八轮代码审查；翻译请求本身会把这种正文当作失败。
 
-**代码位置。** `src/llm/http.ts` 的 `assertProbeBody()`：2xx 正文只有在不是 JSON 对象或 `error` 有值时才判失败，不看顶层 `code`。两个适配器的 `testConnection()` 都调用它（`src/llm/openai.ts`、`src/llm/anthropic.ts`）。本分支没有改动这段代码。
+**代码位置。** `src/llm/http.ts` 的 `assertProbeBody()`：2xx 正文在三种情况下判失败：不是 JSON；解析结果不是对象，比如 `null`、字符串或数字；顶层 `error` 有值。数组不论内容都会放行，`[]` 在两种协议下都返回 `{"ok":true}`。顶层 `code` 不会被读取。两个适配器的 `testConnection()` 都调用它（`src/llm/openai.ts`、`src/llm/anthropic.ts`）。本分支没有改动这段代码。
 
 **本地证据。** 用桩 fetch 返回这个正文构造 `createClient()`：`openai` 和 `anthropic` 两种协议的 `testConnection()` 都在一次请求后返回 `{"ok":true}`。
 

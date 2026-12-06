@@ -5,7 +5,7 @@
 - **Reported:** 2026-12-06
 - **Status:** Open (three items); one premise closed
 
-These came out of the sixth code review of `feat/video-subtitles` (Code Reviewer, item 20) and the real-site smoke that followed it (Tester, item 21). Each one has a local reproduction; none showed up on the real sites. The review's attachment `subtitle-review-0696156-evidence.tar.gz` holds the logs named below and `reproduce.md`, which says how to rerun them.
+Items 1 to 3 came out of the sixth code review of `feat/video-subtitles` (Code Reviewer, item 20) and the real-site smoke that followed it (Tester, item 21). Each of them has a local reproduction; none showed up on the real sites. That review's attachment `subtitle-review-0696156-evidence.tar.gz` holds the logs they name and `reproduce.md`, which says how to rerun them. Item 4 came out of the eighth code review of the branch: it has a local reproduction and has not been tried against a real gateway.
 
 ## 1. A seek back can leave the cue after the one showing untranslated
 
@@ -41,7 +41,7 @@ If a page signal is ever needed, `.bpx-player-ctrl-subtitle` (the player's subti
 
 **Trigger.** On the settings page, "Test connection" gets an HTTP 200 whose JSON body is `{"error":null,"code":503,"message":"upstream overloaded"}`. The page shows the connection as working. Found in the eighth code review of `feat/video-subtitles`; the translation requests themselves read this body as a failure.
 
-**Code.** `src/llm/http.ts`, `assertProbeBody()`: it fails a 2xx body only when the body is not a JSON object or its `error` is set, and never reads the top-level `code`. Both adapters call it from `testConnection()` (`src/llm/openai.ts`, `src/llm/anthropic.ts`). This branch does not change that code.
+**Code.** `src/llm/http.ts`, `assertProbeBody()`: it fails a 2xx body that is not JSON, that parses to a non-object value such as `null`, a string or a number, or whose top-level `error` is set. An array passes, whatever it holds: `[]` returns `{"ok":true}` for both protocols. The top-level `code` is never read. Both adapters call it from `testConnection()` (`src/llm/openai.ts`, `src/llm/anthropic.ts`). This branch does not change that code.
 
 **Local evidence.** A `createClient()` with a stub fetch that answers this body: for `openai` and for `anthropic`, `testConnection()` returns `{"ok":true}` after one request.
 
