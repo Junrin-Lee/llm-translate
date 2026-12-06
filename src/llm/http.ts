@@ -200,7 +200,8 @@ export function codeForBodyError(error: unknown): LlmErrorCode {
  * A 2xx JSON body that is really a failure: compatible gateways answer 200
  * with OpenAI's `{ error }` or Anthropic's `{ type: 'error', error }`. Returns
  * the error to throw, or null for an ordinary body. Callers check this before
- * treating a body without content as an empty reply.
+ * treating a body without content as an empty reply. The provider's message is
+ * kept whole: its diagnosis is often at the end.
  */
 export function errorInBody(json: unknown): LlmError | null {
   if (json === null || typeof json !== 'object') return null;
@@ -212,10 +213,7 @@ export function errorInBody(json: unknown): LlmError | null {
       : typeof (error as { message?: unknown } | null)?.message === 'string'
         ? (error as { message: string }).message
         : '';
-  return new LlmError(
-    codeForBodyError(error),
-    detail ? truncate(detail, 300) : 'Provider reported an error',
-  );
+  return new LlmError(codeForBodyError(error), detail || 'Provider reported an error');
 }
 
 /**
@@ -226,8 +224,8 @@ export function errorInBody(json: unknown): LlmError | null {
  * `error` alone is not a failure: some gateways put it on every delta. The
  * error object is classified the way a 200 body's is; when there is none (a
  * string, or nothing), the frame's own top-level `type` / `code` are read
- * instead (`event: error` + `{ code: 503 }`). Returns the error to throw, or
- * null for an ordinary frame.
+ * instead (`event: error` + `{ code: 503 }`). The message is kept whole, as a
+ * 200 body's is. Returns the error to throw, or null for an ordinary frame.
  */
 export function errorInStreamFrame(event: string | undefined, json: unknown): LlmError | null {
   const frame = json !== null && typeof json === 'object' ? json : {};
@@ -249,10 +247,7 @@ export function errorInStreamFrame(event: string | undefined, json: unknown): Ll
           ? message
           : '';
   const source = hasError && typeof error === 'object' ? error : frame;
-  return new LlmError(
-    codeForBodyError(source),
-    detail ? truncate(detail, 300) : 'Provider reported a stream error',
-  );
+  return new LlmError(codeForBodyError(source), detail || 'Provider reported a stream error');
 }
 
 /**

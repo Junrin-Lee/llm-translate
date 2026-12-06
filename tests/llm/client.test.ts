@@ -506,6 +506,46 @@ describe('createClient retry', () => {
     expect(fetchImpl.calls).toHaveLength(1);
   });
 
+  // A gateway's diagnosis often sits at the end of a long message: the
+  // stream and the 200 body both hand on the whole of it.
+  const longDetail = `${'x'.repeat(301)} UPSTREAM_CAUSE=fixture`;
+  it.each([
+    [
+      'openai',
+      'an error object',
+      `data: ${JSON.stringify({ error: { message: longDetail } })}\n\n`,
+    ],
+    [
+      'anthropic',
+      'an error object',
+      `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: longDetail } })}\n\n`,
+    ],
+    [
+      'openai',
+      'a top-level status',
+      `data: ${JSON.stringify({ error: null, code: 400, message: longDetail })}\n\n`,
+    ],
+  ] as const)('a %s stream error in %s keeps its whole message', async (protocol, _label, frame) => {
+    const fetchImpl = recordingFetch(() => sseResponse([frame]));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    await expect(client.stream(req, () => {})).rejects.toMatchObject({ message: longDetail });
+  });
+
+  it.each([
+    ['openai', { error: { message: longDetail } }],
+    ['anthropic', { type: 'error', error: { type: 'invalid_request_error', message: longDetail } }],
+  ] as const)('a %s 200 error body keeps its whole message', async (protocol, body) => {
+    const fetchImpl = recordingFetch(() => jsonResponse(body));
+    const client = createClient(protocol === 'openai' ? openai : anthropic, {
+      fetchImpl,
+      sleep: noSleep,
+    });
+    await expect(client.complete(req)).rejects.toMatchObject({ message: longDetail });
+  });
+
   // Some gateways put `error: null` on every frame: that is not a failure.
   it.each([
     [
