@@ -3,7 +3,7 @@
 **English** · [简体中文](./0009-video-subtitles-known-issues.zh-CN.md)
 
 - **Reported:** 2026-12-06
-- **Status:** Open (two items); one premise closed
+- **Status:** Open (three items); one premise closed
 
 These came out of the sixth code review of `feat/video-subtitles` (Code Reviewer, item 20) and the real-site smoke that followed it (Tester, item 21). Each one has a local reproduction; none showed up on the real sites. The review's attachment `subtitle-review-0696156-evidence.tar.gz` holds the logs named below and `reproduce.md`, which says how to rerun them.
 
@@ -36,3 +36,15 @@ These came out of the sixth code review of `feat/video-subtitles` (Code Reviewer
 The premise does not hold. On the real site, the anonymous `x/v2/dm/view` endpoint returned an empty list only for videos without CC (`BV1xx411c79H`, `BV1Es411u7yd`); every video with CC that was tried listed its tracks. No page signal is needed to make up for it.
 
 If a page signal is ever needed, `.bpx-player-ctrl-subtitle` (the player's subtitle button) exists only when the video has CC. `.bpx-player-subtitle-wrap` is present with or without subtitles and cannot be used.
+
+## 4. "Test connection" reports success for a 200 body that carries `error: null, code: 503`
+
+**Trigger.** On the settings page, "Test connection" gets an HTTP 200 whose JSON body is `{"error":null,"code":503,"message":"upstream overloaded"}`. The page shows the connection as working. Found in the eighth code review of `feat/video-subtitles`; the translation requests themselves read this body as a failure.
+
+**Code.** `src/llm/http.ts`, `assertProbeBody()`: it fails a 2xx body only when the body is not a JSON object or its `error` is set, and never reads the top-level `code`. Both adapters call it from `testConnection()` (`src/llm/openai.ts`, `src/llm/anthropic.ts`). This branch does not change that code.
+
+**Local evidence.** A `createClient()` with a stub fetch that answers this body: for `openai` and for `anthropic`, `testConnection()` returns `{"ok":true}` after one request.
+
+**Real site.** Not tried against a real gateway.
+
+**Fix direction.** In `assertProbeBody()`, read the parsed body with `errorInPayload()` (as `errorInBody()` does for a translation reply) and throw what it returns, so the probe fails with the same code and the provider's message.

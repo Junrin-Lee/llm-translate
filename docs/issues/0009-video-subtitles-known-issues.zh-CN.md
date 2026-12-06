@@ -3,7 +3,7 @@
 [English](./0009-video-subtitles-known-issues.md) · **简体中文**
 
 - **报告时间:** 2026-12-06
-- **状态:** 两项未修；一项前提不成立，已关闭
+- **状态:** 三项未修；一项前提不成立，已关闭
 
 以下各项来自 `feat/video-subtitles` 第六轮代码审查（Code Reviewer，item 20）和随后的真机冒烟（Tester，item 21）。每项都有本地复现，真机上都没有出现。下文提到的日志都在审查附件 `subtitle-review-0696156-evidence.tar.gz` 里，复跑方法见附件中的 `reproduce.md`。
 
@@ -36,3 +36,15 @@
 前提不成立。真机确认，匿名的 `x/v2/dm/view` 接口只在视频没有 CC 时返回空列表（`BV1xx411c79H`、`BV1Es411u7yd`）；试过的有 CC 的视频都返回了字幕轨。不需要额外的页面信号来补救。
 
 以后如果确实需要页面信号，可靠的是 `.bpx-player-ctrl-subtitle`（播放器的字幕按钮），它只在视频有 CC 时存在。`.bpx-player-subtitle-wrap` 有没有字幕都存在，不能用。
+
+## 4. 正文为 `error: null, code: 503` 的 HTTP 200，“测试连接”仍显示连接成功
+
+**触发条件。** 在设置页点“测试连接”，网关返回 HTTP 200，JSON 正文是 `{"error":null,"code":503,"message":"upstream overloaded"}`，页面仍显示连接成功。这一项来自 `feat/video-subtitles` 第八轮代码审查；翻译请求本身会把这种正文当作失败。
+
+**代码位置。** `src/llm/http.ts` 的 `assertProbeBody()`：2xx 正文只有在不是 JSON 对象或 `error` 有值时才判失败，不看顶层 `code`。两个适配器的 `testConnection()` 都调用它（`src/llm/openai.ts`、`src/llm/anthropic.ts`）。本分支没有改动这段代码。
+
+**本地证据。** 用桩 fetch 返回这个正文构造 `createClient()`：`openai` 和 `anthropic` 两种协议的 `testConnection()` 都在一次请求后返回 `{"ok":true}`。
+
+**真机结果。** 没有对真实网关试过。
+
+**修复方向。** 在 `assertProbeBody()` 里用 `errorInPayload()` 读取解析后的正文（和 `errorInBody()` 处理翻译回复的方式一样），有返回值就抛出，让测试连接按相同错误码失败，并带上 provider 的原文。
